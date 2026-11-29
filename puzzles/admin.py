@@ -29,7 +29,7 @@ class HuntAdmin(OrderedModelAdmin):
 admin.site.register(Hunt, HuntAdmin)
 
 class RoundAdmin(OrderedModelAdmin):
-	list_display = ('name', 'hunt', 'parent_round', 'move_up_down_links')
+	list_display = ('name', 'hunt', 'url','parent_round', 'move_up_down_links')
 
 	def get_queryset(self, request):
 		qs = super().get_queryset(request)
@@ -47,7 +47,7 @@ class RoundAdmin(OrderedModelAdmin):
 
 	#list_filter = ('hunt',)
 	list_select_related = ('hunt', 'parent_round')
-	fields = ('hunt', 'name', 'parent_round', 'description')
+	fields = ('hunt', 'name', 'url','parent_round', 'description')
 admin.site.register(Round, RoundAdmin)
 admin.site.register(Tag, ItemAdmin)
 admin.site.register(Location, ItemAdmin)

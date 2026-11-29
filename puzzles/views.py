@@ -317,6 +317,7 @@ def api_overview(request):
         round_dict["round"] = round.name
         round_dict["id"] = round.id
         round_dict["description"] = round.description if round.description else ""
+        round_dict["url"] = round.url
         if round.parent_round:
             round_dict["parent_round"] = round.parent_round.name
             round_dict["parent_round_id"] = round.parent_round_id
