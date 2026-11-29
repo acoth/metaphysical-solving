@@ -139,6 +139,7 @@ class Round(OrderedModel):
         help_text="Hunt this round belongs to. Nested rounds inherit their parent round's hunt."
     )
     name = models.CharField(max_length=255)
+    url = models.URLField(blank=True, help_text="Round page, if applicable.")
     description = models.TextField(blank=True, null=True)
     parent_round = models.ForeignKey(
         'self',
