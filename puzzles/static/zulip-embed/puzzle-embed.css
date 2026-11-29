@@ -1,0 +1,1245 @@
+/* Puzzle sidebar chat: a clean, Slack-style skin for the Zulip web app
+   (written against Zulip Server 13.3).
+
+   Everything is scoped under :root.pz-embed, which puzzle-embed.js sets only
+   when Zulip runs inside the puzzle page's iframe (or when forced for a
+   preview). Zulip on its own domain is untouched.
+
+   Layout: no navbar or sidebars; one left-aligned message column with small
+   avatars, names and times; plain date dividers; a single compact composer
+   whose formatting buttons overflow into a "more" menu (puzzle-embed.js). */
+
+@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&display=swap");
+
+/* ---------- Tokens ---------- */
+
+:root.pz-embed {
+    --pz-font: "Atkinson Hyperlegible", "Source Sans 3 VF", system-ui, sans-serif;
+    --pz-accent: #176169; /* the puzzle site's --primary-light */
+    --pz-accent-strong: #11494f; /* the puzzle site's --primary */
+    --pz-bg: #ffffff;
+    --pz-raised: #ffffff;
+    --pz-ink: #17212b;
+    --pz-ink-2: #4f5a67;
+    --pz-ink-3: #8c95a0;
+    --pz-rule: #e3e7eb;
+    --pz-rule-strong: #cfd6dd;
+    --pz-hover: rgba(23, 33, 43, 0.035);
+    --pz-press: rgba(23, 33, 43, 0.07);
+    --pz-mention: #fff8e1;
+    --pz-mention-bar: #e8b923;
+    --pz-notice: #f4f6f8;
+    --pz-shadow: 0 1px 2px rgba(23, 33, 43, 0.08), 0 4px 12px rgba(23, 33, 43, 0.1);
+    --pz-radius: 6px;
+    --pz-avatar: 32px;
+    --pz-avatar-edge: rgba(23, 33, 43, 0.14);
+    --pz-icon-ink: #9aa3ad;
+
+    /* No navbar: Zulip offsets the feed and sticky elements by these. */
+    --header-height: 0px !important;
+    --navbar-alerts-wrapper-height: 0px !important;
+}
+
+:root.pz-embed.dark-theme {
+    --pz-accent: #3a9aa4;
+    --pz-accent-strong: #52b0ba;
+    --pz-bg: #141d24;
+    --pz-raised: #1b2730;
+    --pz-ink: #e6ecf0;
+    --pz-ink-2: #aab5bf;
+    --pz-ink-3: #74808b;
+    --pz-rule: #26333d;
+    --pz-rule-strong: #34434f;
+    --pz-hover: rgba(255, 255, 255, 0.03);
+    --pz-press: rgba(255, 255, 255, 0.07);
+    --pz-mention: #2f2a1a;
+    --pz-mention-bar: #b8901c;
+    --pz-notice: #1b2730;
+    --pz-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4);
+    --pz-avatar-edge: rgba(255, 255, 255, 0.14);
+    --pz-icon-ink: #6f7b86;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root.pz-embed.color-scheme-automatic {
+        --pz-accent: #3a9aa4;
+        --pz-accent-strong: #52b0ba;
+        --pz-bg: #141d24;
+        --pz-raised: #1b2730;
+        --pz-ink: #e6ecf0;
+        --pz-ink-2: #aab5bf;
+        --pz-ink-3: #74808b;
+        --pz-rule: #26333d;
+        --pz-rule-strong: #34434f;
+        --pz-hover: rgba(255, 255, 255, 0.03);
+        --pz-press: rgba(255, 255, 255, 0.07);
+        --pz-mention: #2f2a1a;
+        --pz-mention-bar: #b8901c;
+        --pz-notice: #1b2730;
+        --pz-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4);
+        --pz-avatar-edge: rgba(255, 255, 255, 0.14);
+        --pz-icon-ink: #6f7b86;
+    }
+}
+
+/* ---------- Base ---------- */
+
+:root.pz-embed body,
+:root.pz-embed button,
+:root.pz-embed input,
+:root.pz-embed select,
+:root.pz-embed textarea {
+    font-family: var(--pz-font);
+}
+
+:root.pz-embed body,
+:root.pz-embed .app,
+:root.pz-embed .column-middle,
+:root.pz-embed #main_div,
+:root.pz-embed #top-of-feed-gutter {
+    background-color: var(--pz-bg);
+}
+
+/* ---------- Chrome we don't want ---------- */
+
+:root.pz-embed #header-container,
+:root.pz-embed #navbar_alerts_wrapper,
+:root.pz-embed #message_view_header,
+:root.pz-embed .column-left,
+:root.pz-embed .column-right,
+:root.pz-embed #mark_read_on_scroll_state_banner,
+:root.pz-embed #mark_read_on_scroll_state_banner_place_holder,
+:root.pz-embed .unread_marker,
+:root.pz-embed .bottom-messages-logo,
+:root.pz-embed .message_feed_divider .stream-status,
+:root.pz-embed .bookend .stream-status,
+:root.pz-embed #new_conversation_button,
+:root.pz-embed .mobile_button_container,
+:root.pz-embed .new_direct_message_button_container,
+/* The scroll-to-bottom button turns into "next unread topic" (an arrow) at
+   the bottom of the feed; this view stays on one topic, so hide that mode. */
+:root.pz-embed #scroll-to-bottom-button-container:has(.zulip-icon-arrow-right) {
+    display: none !important;
+}
+
+:root.pz-embed .app-main {
+    max-width: none;
+}
+
+:root.pz-embed .app-main .column-middle,
+:root.pz-embed #compose-content {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+
+:root.pz-embed .column-middle {
+    border: none;
+    box-shadow: none;
+}
+
+/* ---------- Message list ---------- */
+
+:root.pz-embed .message-list,
+:root.pz-embed .recipient_row,
+:root.pz-embed .message_row,
+:root.pz-embed .message_row.private-message,
+:root.pz-embed .messagebox {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed .message-list {
+    margin-top: 0 !important;
+    padding: 0;
+}
+
+/* No navbar, so no gap above the first message. */
+:root.pz-embed #message_feed_container {
+    padding-top: 0 !important;
+}
+
+:root.pz-embed #top-of-feed-gutter {
+    height: 4px !important;
+}
+
+:root.pz-embed .message-list .recipient_row:first-child .message_header {
+    padding-top: 6px;
+}
+
+:root.pz-embed .recipient_row {
+    margin-bottom: 0;
+}
+
+/* Date dividers: a hairline with the date in the middle, no box.
+   In a single-topic view the channel and topic labels are redundant. */
+:root.pz-embed .message_header {
+    position: static !important;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 12px 6px;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+/* Divider lines: exactly 1px each side. Zulip draws its own line as a
+   border on the left pseudo-element, so clear borders and sizes first. */
+:root.pz-embed .message_header::before,
+:root.pz-embed .message_header::after {
+    content: "";
+    flex: 1 1 0;
+    height: 1px;
+    min-width: 0;
+    width: auto;
+    border: none !important;
+    background: var(--pz-rule);
+}
+
+:root.pz-embed .message_header .message-header-contents {
+    display: block !important;
+    flex: none;
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed .message_header .message-header-contents > :not(.recipient_row_date) {
+    display: none !important;
+}
+
+:root.pz-embed .message_header .recipient_row_date,
+:root.pz-embed .message_feed_divider .date-divider-content > span {
+    display: inline;
+    padding: 0;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--pz-ink-2);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    opacity: 1 !important;
+}
+
+/* Same date as the group above: no divider at all. */
+:root.pz-embed .message_header:has(.recipient_row_date_unchanged) {
+    display: none !important;
+}
+
+:root.pz-embed .message_feed_divider:has(.date-divider-content) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 0 6px;
+}
+
+:root.pz-embed .message_feed_divider:has(.date-divider-content)::before,
+:root.pz-embed .message_feed_divider:has(.date-divider-content)::after {
+    content: "" !important;
+    display: block !important;
+    flex: 1 1 0;
+    height: 1px !important;
+    min-width: 0 !important;
+    width: auto !important;
+    border: none !important;
+    background: var(--pz-rule);
+}
+
+:root.pz-embed .message_feed_divider .date-divider-content {
+    flex: none;
+    width: auto;
+}
+
+:root.pz-embed .message_feed_divider .date-divider-content::before,
+:root.pz-embed .message_feed_divider .date-divider-content::after {
+    display: none !important;
+}
+
+:root.pz-embed .message_feed_divider:not(:has(.date-divider-content)) {
+    display: none !important;
+}
+
+/* ---------- Message rows ---------- */
+
+:root.pz-embed .message_row {
+    padding: 0;
+}
+
+/* Hover, selection and mention highlights go on .messagebox, not the row:
+   a row can also contain a date divider above its message. */
+:root.pz-embed .message_row .messagebox:hover {
+    background: var(--pz-hover) !important;
+}
+
+/* The hover toolbar pokes above its row; lift the row so the toolbar stays
+   on top of the date divider and the row above. */
+:root.pz-embed .message_row:hover,
+:root.pz-embed .message_row:focus-within,
+:root.pz-embed .message_row:has(.message_controls [aria-expanded="true"]) {
+    position: relative;
+    z-index: 5;
+}
+
+:root.pz-embed .messagebox {
+    padding: 0 !important;
+}
+
+/* avatar | name  time
+          | message text … */
+:root.pz-embed .message_row .messagebox-content,
+:root.pz-embed .message_row.messagebox-includes-sender .messagebox-content {
+    position: relative;
+    display: grid !important;
+    padding: 2px 12px !important;
+    column-gap: 8px;
+    align-items: start;
+    grid-template-columns: var(--pz-avatar) max-content minmax(0, 1fr) !important;
+    grid-template-rows: none !important;
+    grid-template-areas:
+        "avatar sender    time"
+        "avatar message   message"
+        ".      edited    edited"
+        ".      more      more"
+        ".      reactions reactions"
+        ".      reminders reminders" !important;
+}
+
+:root.pz-embed .message_row.messagebox-includes-sender .messagebox-content {
+    padding-top: 8px !important;
+}
+
+/* Name line: a fixed 18px line box, so the avatar's top can match it. */
+:root.pz-embed .message_sender {
+    grid-area: sender !important;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 18px;
+    margin: 0 0 6px !important; /* air between the name and the text */
+    padding: 0 !important;
+    line-height: 18px;
+}
+
+/* Names and avatars aren't links and don't open profile cards. */
+:root.pz-embed .message_sender .sender_name,
+:root.pz-embed .message_sender .view_user_card_tooltip,
+:root.pz-embed .message-avatar,
+:root.pz-embed .message-avatar * {
+    pointer-events: none;
+    cursor: default;
+}
+
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .message_sender {
+    display: none;
+}
+
+:root.pz-embed .message_sender .sender_name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--pz-ink);
+}
+
+:root.pz-embed .message_sender .zulip-icon-bot {
+    font-size: 12px;
+    color: var(--pz-ink-3);
+}
+
+/* Top edge lines up with the top of the name; spans down to the first line. */
+:root.pz-embed .message-avatar {
+    grid-area: avatar !important;
+    align-self: start !important;
+    margin: 1px 0 0 !important;
+    padding: 0 !important;
+    line-height: 0 !important;
+    position: static !important;
+    top: auto !important;
+}
+
+:root.pz-embed .message-avatar .inline-profile-picture-wrapper,
+:root.pz-embed .message-avatar .inline_profile_picture {
+    position: static !important;
+    width: var(--pz-avatar) !important;
+    height: var(--pz-avatar) !important;
+    margin: 0 !important;
+    top: auto !important;
+}
+
+:root.pz-embed .message-avatar .inline_profile_picture {
+    box-sizing: border-box;
+    border: 1px solid var(--pz-avatar-edge) !important;
+    border-radius: 50% !important;
+    overflow: hidden;
+}
+
+:root.pz-embed .message-avatar .inline_profile_picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Time: next to the name on the first message; for the rest, in the avatar
+   gutter on hover (as in Slack), clear of the hover toolbar on the right. */
+:root.pz-embed .message_row .message-time {
+    grid-area: time !important;
+    justify-self: start;
+    align-self: start;
+    padding: 0;
+    font-size: 11.5px;
+    line-height: 18px;
+    color: var(--pz-ink-3) !important;
+    white-space: nowrap;
+    opacity: 1;
+}
+
+:root.pz-embed .message_row .message-time:hover {
+    text-decoration: underline;
+}
+
+/* Follow-up messages: the time shares the text's row and baseline, so it
+   lines up with the first line of the message. */
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .message-time {
+    grid-row: 2 !important;
+    grid-column: 1 !important;
+    align-self: baseline;
+    justify-self: end;
+    font-size: 10.5px;
+    line-height: 1.45;
+    opacity: 0;
+}
+
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .message_content:not(.status-message) {
+    align-self: baseline;
+}
+
+/* Gutter times are shortened to "12:35" by puzzle-embed.js so they fit the
+   avatar column without reaching the selection bar. */
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .message-time,
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .message-time:hover {
+    max-width: var(--pz-avatar);
+    overflow: hidden;
+    text-decoration: none;
+}
+
+:root.pz-embed .message_row:not(.messagebox-includes-sender) .messagebox:hover .message-time {
+    opacity: 1;
+}
+
+:root.pz-embed .message_row .slow-send-spinner {
+    grid-area: time !important;
+    place-self: center start;
+    margin: 0;
+}
+
+/* Message text */
+:root.pz-embed .message_row .message_content:not(.status-message) {
+    grid-area: message !important;
+    padding: 1px 0 !important;
+    color: var(--pz-ink);
+    font-size: 14.5px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+:root.pz-embed .message_content > :first-child {
+    margin-top: 0;
+}
+
+:root.pz-embed .message_content > :last-child {
+    margin-bottom: 0;
+}
+
+:root.pz-embed .message_content p {
+    margin: 0 0 4px;
+}
+
+:root.pz-embed .message_content blockquote {
+    margin: 2px 0 4px;
+    padding: 0 0 0 10px;
+    border-left: 3px solid var(--pz-rule-strong);
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed .message_content pre,
+:root.pz-embed .message_content .codehilite,
+:root.pz-embed .message_content code,
+:root.pz-embed .message_content .message_inline_image,
+:root.pz-embed .message_content .message_inline_image img {
+    border-radius: 4px;
+}
+
+/* Mentions of you: a tinted message with a bar on the left. */
+:root.pz-embed .message_row.direct_mention .messagebox,
+:root.pz-embed .message_row.group_mention .messagebox {
+    background: var(--pz-mention) !important;
+    box-shadow: inset 3px 0 0 var(--pz-mention-bar) !important;
+}
+
+:root.pz-embed .message_row .message_edit_notice,
+:root.pz-embed .message_row .edit-notifications {
+    grid-area: edited !important;
+    justify-self: start;
+    padding: 0;
+    font-size: 11px;
+    color: var(--pz-ink-3);
+    text-transform: lowercase;
+}
+
+:root.pz-embed .message_row .message_length_controller {
+    grid-area: more !important;
+}
+
+:root.pz-embed .message_row .message_reactions {
+    grid-area: reactions !important;
+    margin: 4px 0 2px;
+}
+
+:root.pz-embed .message_row .message-reminders {
+    grid-area: reminders !important;
+}
+
+:root.pz-embed .message_reactions .message_reaction {
+    border-radius: var(--pz-radius);
+}
+
+:root.pz-embed .message_reactions .message_reaction.reacted {
+    background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-bg));
+    border-color: color-mix(in srgb, var(--pz-accent) 45%, transparent);
+}
+
+/* Hover actions: a quiet toolbar at the right, centered on the name line
+   (or on the first line of text for follow-up messages). */
+:root.pz-embed .message_row .message_controls {
+    position: absolute !important;
+    top: -2px;
+    right: 8px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 2px;
+    border: 1px solid var(--pz-rule);
+    border-radius: var(--pz-radius);
+    background: var(--pz-bg);
+    box-shadow: none;
+    opacity: 0;
+    pointer-events: none;
+}
+
+:root.pz-embed .message_row.messagebox-includes-sender .message_controls {
+    top: 5px;
+}
+
+:root.pz-embed .message_row .messagebox:hover .message_controls,
+:root.pz-embed .message_row .message_controls:focus-within,
+:root.pz-embed .message_row .message_controls:has([aria-expanded="true"]) {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Zulip shows the individual buttons on .messagebox hover; match that. */
+:root.pz-embed .message_row:not(.locally-echoed) .messagebox:hover .message_controls .message_control_button {
+    opacity: 1;
+    visibility: visible;
+}
+
+:root.pz-embed .message_row .message_controls .message_control_button {
+    color: var(--pz-icon-ink);
+}
+
+:root.pz-embed .message_row .message_controls .message_control_button:hover {
+    color: var(--pz-ink);
+}
+
+/* Keyboard selection: a quiet left bar instead of Zulip's box. */
+:root.pz-embed .selected_message .messagebox-content {
+    outline: none !important;
+}
+
+:root.pz-embed .message_row.selected_message .messagebox {
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--pz-accent) 55%, transparent) !important;
+}
+
+:root.pz-embed .message_row .message_edit {
+    grid-column: 2 / -1 !important;
+}
+
+/* ---------- Not subscribed ---------- */
+
+/* puzzle-embed.js sets pz-unsubscribed and shows #pz-gate in place of the
+   composer; Zulip's own notices are hidden. */
+:root.pz-embed .bookend .not-subscribed-banner,
+:root.pz-embed #compose_banners .user_not_subscribed {
+    display: none !important;
+}
+
+:root.pz-embed #pz-gate {
+    display: none;
+}
+
+:root.pz-embed.pz-unsubscribed #pz-gate {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 12px 10px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--pz-rule);
+    border-radius: var(--pz-radius);
+    background: var(--pz-notice);
+    color: var(--pz-ink-2);
+    font-size: 13.5px;
+    line-height: 1.35;
+}
+
+:root.pz-embed #pz-gate .pz-gate-text {
+    flex: 1 1 auto;
+}
+
+:root.pz-embed #pz-gate .pz-gate-button {
+    flex: none;
+    padding: 5px 12px;
+    border: none;
+    border-radius: var(--pz-radius);
+    background: var(--pz-accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+:root.pz-embed #pz-gate .pz-gate-button:hover {
+    background: var(--pz-accent-strong);
+}
+
+:root.pz-embed #pz-gate .pz-gate-button[hidden] {
+    display: none;
+}
+
+:root.pz-embed.pz-unsubscribed #closed-compose-controls,
+:root.pz-embed.pz-unsubscribed .message_comp {
+    display: none !important;
+}
+
+/* ---------- Composer ---------- */
+
+/* The composer is fixed over the bottom of the feed, so the feed must end
+   with at least that much space, or the newest messages can't be scrolled
+   into view. puzzle-embed.js measures the composer into --pz-compose-h. */
+:root.pz-embed #bottom_whitespace {
+    height: calc(var(--pz-compose-h, 40vh) + 8px) !important;
+}
+
+/* Zulip frames the composer in a tinted, bordered, rounded box; drop it. */
+:root.pz-embed #compose,
+:root.pz-embed #compose-container,
+:root.pz-embed #compose-content {
+    background: var(--pz-bg) !important;
+}
+
+:root.pz-embed #compose-content {
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed #compose-container {
+    padding: 0 !important;
+}
+
+/* ---------- Scrollbar ---------- */
+
+/* The page itself scrolls, so the browser's scrollbar would run the full
+   height, behind the composer. Hide it; puzzle-embed.js draws a slim overlay
+   scrollbar (#pz-scrollbar) that stops at the top of the composer. */
+:root.pz-embed {
+    overflow-y: auto !important;
+    scrollbar-width: none;
+}
+
+:root.pz-embed::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+:root.pz-embed #pz-scrollbar {
+    position: fixed;
+    top: 2px;
+    right: 1px;
+    z-index: 50;
+    width: 10px;
+    opacity: 0;
+    transition: opacity 0.2s;
+    touch-action: none;
+}
+
+:root.pz-embed #pz-scrollbar[hidden] {
+    display: none;
+}
+
+:root.pz-embed:hover #pz-scrollbar,
+:root.pz-embed #pz-scrollbar.pz-active {
+    opacity: 1;
+}
+
+:root.pz-embed #pz-scrollbar .pz-thumb {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    width: 5px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--pz-ink) 22%, transparent);
+    transition: width 0.12s, background-color 0.12s;
+}
+
+:root.pz-embed #pz-scrollbar:hover .pz-thumb,
+:root.pz-embed #pz-scrollbar.pz-dragging .pz-thumb {
+    width: 7px;
+    background: color-mix(in srgb, var(--pz-ink) 38%, transparent);
+}
+
+:root.pz-embed #compose-container {
+    border-top: 1px solid var(--pz-rule);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* Closed: an input-like button. (Zulip hides this row when the composer
+   opens, so don't set display on it here.) */
+:root.pz-embed #closed-compose-controls {
+    padding: 0;
+    background: transparent;
+    border: none;
+}
+
+:root.pz-embed #legacy-closed-compose-box,
+:root.pz-embed .reply_button_container,
+:root.pz-embed .compose-reply-button-wrapper {
+    flex: 1 1 auto;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+/* Zulip styles this button through two IDs, so these need the second ID
+   and !important to win; its own "Message #channel > topic" label (text
+   and elements) is hidden, leaving only our ::before text. */
+:root.pz-embed #legacy-closed-compose-box #left_bar_compose_reply_button_big {
+    width: 100%;
+    height: 48px;
+    padding: 0 12px !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: var(--pz-bg) !important;
+    font-size: 0 !important;
+    color: transparent !important;
+    text-align: start;
+    cursor: text;
+    box-shadow: none !important;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+:root.pz-embed #legacy-closed-compose-box #left_bar_compose_reply_button_big * {
+    display: none !important;
+}
+
+/* Same wording as the open composer's placeholder (set in puzzle-embed.js). */
+:root.pz-embed #legacy-closed-compose-box #left_bar_compose_reply_button_big::before {
+    content: "Message this puzzle\2019s chat";
+    font-size: 14.5px;
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed #legacy-closed-compose-box #left_bar_compose_reply_button_big:hover::before {
+    color: var(--pz-ink-2);
+}
+
+/* Open: one bordered box — text on top; formatting and Send underneath. */
+:root.pz-embed #compose_top,
+:root.pz-embed .composebox-buttons,
+:root.pz-embed #compose-drafts-button,
+:root.pz-embed #send_later,
+:root.pz-embed .send-related-action-button,
+:root.pz-embed #compose_close,
+:root.pz-embed .formatting-control-scroller-button,
+:root.pz-embed .compose-scrollable-buttons .divider,
+:root.pz-embed .compose_control_button_container:has(> .video_link),
+:root.pz-embed .compose_control_button_container:has(> .audio_link),
+:root.pz-embed .compose_control_button_container:has(> .time_pick),
+:root.pz-embed .compose_control_button_container:has(> .compose-gif-icon),
+:root.pz-embed .compose_control_button_container:has(> .saved_snippets_widget) {
+    display: none !important;
+}
+
+/* The composer fills the whole bottom area: no inner box or outline; the
+   top rule of #compose-container is the only edge. */
+:root.pz-embed .message_comp {
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+}
+
+:root.pz-embed #send_message_form .messagebox {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    grid-template-areas:
+        "message-content-container message-content-container"
+        "message-formatting-controls-container message-send-controls-container" !important;
+    gap: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: var(--pz-bg) !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed #compose-container:focus-within {
+    border-top-color: color-mix(in srgb, var(--pz-accent) 50%, var(--pz-rule));
+}
+
+:root.pz-embed #message-content-container {
+    grid-area: message-content-container !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed #compose-textarea,
+:root.pz-embed #preview_message_area {
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 12px 12px 4px !important;
+    font-size: 14.5px;
+    line-height: 1.45;
+    color: var(--pz-ink);
+}
+
+:root.pz-embed #compose-textarea::placeholder {
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed #message-formatting-controls-container {
+    grid-area: message-formatting-controls-container !important;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 36px;
+    padding: 0 0 4px 6px;
+    border: none !important;
+    background: transparent !important;
+}
+
+:root.pz-embed #message-send-controls-container {
+    grid-area: message-send-controls-container !important;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 36px;
+    margin: 0 !important;
+    padding: 0 5px 4px 0;
+}
+
+:root.pz-embed .message-send-controls {
+    width: auto !important;
+    height: auto !important;
+    border-radius: var(--pz-radius) !important;
+}
+
+:root.pz-embed #compose-send-button {
+    width: 28px !important;
+    min-width: 0 !important;
+    height: 28px !important;
+    flex: none !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: var(--pz-radius) !important;
+    background: var(--pz-accent) !important;
+    color: #fff !important;
+    font-size: 14px;
+}
+
+:root.pz-embed #compose-send-button:hover {
+    background: var(--pz-accent-strong) !important;
+}
+
+:root.pz-embed #compose-send-button .zulip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+}
+
+:root.pz-embed #compose-limit-indicator {
+    font-size: 11px;
+}
+
+/* Formatting rows (composer and message editing): one line, no scrolling.
+   Buttons that don't fit move into the "more" menu (puzzle-embed.js). */
+:root.pz-embed .compose-scrolling-buttons-container {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+}
+
+:root.pz-embed .compose-scrollable-buttons {
+    display: flex !important;
+    flex: 1 1 0; /* width set by the row, not the buttons, so hiding them can't resize it */
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    overflow: hidden !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+}
+
+:root.pz-embed .compose-scrollable-buttons .pz-ov {
+    display: none !important;
+}
+
+/* Every button, wrapper and group on one centered 28px line.
+   No !important on display here: the hide rules (and Zulip's inline
+   display:none on the inactive preview button) must still win. */
+:root.pz-embed .compose-scrollable-buttons .compose_control_button_container,
+:root.pz-embed .compose-scrollable-buttons .compose-control-buttons-container {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0;
+}
+
+:root.pz-embed .compose-scrollable-buttons .compose_control_button,
+:root.pz-embed .pz-more {
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1 !important;
+    border-radius: var(--pz-radius);
+    color: var(--pz-icon-ink);
+    opacity: 1;
+}
+
+:root.pz-embed .compose-scrollable-buttons .compose_control_button:hover,
+:root.pz-embed .pz-more:hover,
+:root.pz-embed .pz-more[aria-expanded="true"] {
+    color: var(--pz-ink);
+    background: var(--pz-press);
+}
+
+:root.pz-embed .pz-more {
+    flex: none;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+}
+
+:root.pz-embed .pz-more[hidden] {
+    display: none;
+}
+
+:root.pz-embed .pz-more svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* The "more" menu itself (appended to <body>). */
+:root.pz-embed .pz-menu {
+    position: fixed;
+    z-index: 200;
+    min-width: 180px;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--pz-rule);
+    border-radius: 8px;
+    background: var(--pz-raised);
+    box-shadow: var(--pz-shadow);
+    font-family: var(--pz-font);
+}
+
+:root.pz-embed .pz-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--pz-ink);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+:root.pz-embed .pz-menu-item:hover,
+:root.pz-embed .pz-menu-item:focus-visible {
+    background: var(--pz-press);
+    text-decoration: none;
+    outline: none;
+}
+
+:root.pz-embed .pz-menu-item .zulip-icon,
+:root.pz-embed .pz-menu-item svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed .pz-menu-sep {
+    height: 1px;
+    margin: 4px 4px;
+    background: var(--pz-rule);
+}
+
+/* Scroll-to-bottom: a small square button. */
+:root.pz-embed #scroll-to-bottom-button-underlay {
+    display: none;
+}
+
+:root.pz-embed #scroll-to-bottom-button {
+    border-radius: var(--pz-radius) !important;
+    background: var(--pz-raised) !important;
+    border: 1px solid var(--pz-rule) !important;
+    box-shadow: var(--pz-shadow) !important;
+    color: var(--pz-ink-2) !important;
+}
+
+:root.pz-embed #typing_notifications {
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--pz-ink-3);
+    font-style: italic;
+}
+
+/* ---------- Popover menus (message actions, etc.) ---------- */
+
+/* Tooltips and popovers are attached to <body>; give them our font, but
+   leave icon fonts alone. */
+:root.pz-embed [data-tippy-root] :not(.zulip-icon):not(.fa):not([class*=" fa-"]) {
+    font-family: var(--pz-font) !important;
+}
+
+:root.pz-embed .popover-menu {
+    border-radius: 8px;
+}
+
+:root.pz-embed .popover-menu .popover-menu-list {
+    margin: 0;
+    padding: 4px;
+}
+
+:root.pz-embed .popover-menu .link-item .popover-menu-link,
+:root.pz-embed .popover-menu .text-item {
+    align-items: center !important;
+    gap: 10px !important;
+    min-height: 0 !important;
+    padding: 6px 10px !important;
+    border-radius: 4px;
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+}
+
+:root.pz-embed .popover-menu .link-item .popover-menu-label,
+:root.pz-embed .popover-menu .link-item .popover-menu-icon {
+    margin-top: 0 !important;
+}
+
+:root.pz-embed .popover-menu .link-item .popover-menu-icon {
+    color: var(--pz-ink-2) !important;
+}
+
+:root.pz-embed .popover-menu .popover-menu-separator {
+    margin: 4px 6px !important;
+}
+
+/* Keyboard shortcuts: small, gray, no key outlines. */
+:root.pz-embed .popover-menu-hotkey-hints {
+    gap: 2px !important;
+    padding-left: 16px !important;
+}
+
+:root.pz-embed .popover-menu-hotkey-hints > .popover-menu-hotkey-hint {
+    min-width: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+    color: var(--pz-ink-3) !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+}
+
+/* ---------- Thin line icons (generated by make_icons.py) ---------- */
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-preview,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-preview {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-compose-edit,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-compose-edit {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-attachment,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-attachment {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-smile-bigger,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-smile-bigger {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M8 14s1.5 2 4 2 4-2 4-2'/%3E%3Cpath d='M9 9h.01'/%3E%3Cpath d='M15 9h.01'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-link,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-link {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-bold,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-bold {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12h8a4 4 0 0 1 0 8H6z'/%3E%3Cpath d='M6 4h7a4 4 0 0 1 0 8H6z'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-italic,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-italic {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 4h-9'/%3E%3Cpath d='M14 20H5'/%3E%3Cpath d='M15 4 9 20'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-strikethrough,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-strikethrough {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 4H9a3 3 0 0 0-2.83 4'/%3E%3Cpath d='M14 12a4 4 0 0 1 0 8H6'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-ordered-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-ordered-list {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6h11'/%3E%3Cpath d='M10 12h11'/%3E%3Cpath d='M10 18h11'/%3E%3Cpath d='M4 6h1v4'/%3E%3Cpath d='M4 10h2'/%3E%3Cpath d='M6 18H4c0-1 2-2 2-3s-1-1.5-2-1'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-unordered-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-unordered-list {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 6h13'/%3E%3Cpath d='M8 12h13'/%3E%3Cpath d='M8 18h13'/%3E%3Cpath d='M3 6h.01'/%3E%3Cpath d='M3 12h.01'/%3E%3Cpath d='M3 18h.01'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-quote,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-quote {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 6H3'/%3E%3Cpath d='M21 12H8'/%3E%3Cpath d='M21 18H8'/%3E%3Cpath d='M3 12v6'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-spoiler,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-spoiler {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.88 9.88a3 3 0 1 0 4.24 4.24'/%3E%3Cpath d='M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68'/%3E%3Cpath d='M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-code,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-code {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 18 6-6-6-6'/%3E%3Cpath d='m8 6-6 6 6 6'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-math,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-math {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 7V4H6l6 8-6 8h12v-3'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-poll,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-poll {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V10'/%3E%3Cpath d='M18 20V4'/%3E%3Cpath d='M6 20v-4'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-todo-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-todo-list {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 17 2 2 4-4'/%3E%3Cpath d='m3 7 2 2 4-4'/%3E%3Cpath d='M13 6h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 18h8'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-question,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-question {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-send,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-send {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z'/%3E%3Cpath d='m21.85 2.15-10.94 10.93'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) :is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-send)::before,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button):is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-send)::before {
+    content: "" !important;
+    display: block;
+    width: 16px;
+    height: 16px;
+    background-color: currentColor;
+    -webkit-mask: var(--pz-icon) center / contain no-repeat;
+    mask: var(--pz-icon) center / contain no-repeat;
+    vertical-align: middle;
+}
+
+/* ---------- Tooltips ---------- */
+
+/* Small, light and quiet instead of Zulip's large dark bubbles. */
+:root.pz-embed [data-tippy-root] {
+    font-family: var(--pz-font) !important;
+}
+
+:root.pz-embed [data-tippy-root] .tippy-box:not([data-theme]) {
+    min-height: 0;
+    border: 1px solid var(--pz-rule);
+    border-radius: 5px;
+    background: var(--pz-raised);
+    box-shadow: 0 1px 3px rgba(23, 33, 43, 0.08);
+    font-size: 12px;
+}
+
+:root.pz-embed [data-tippy-root] .tippy-box:not([data-theme]) .tippy-content {
+    padding: 3px 7px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed [data-tippy-root] .tippy-box:not([data-theme]) .tooltip-inner-content {
+    line-height: 1.35;
+}
+
+:root.pz-embed [data-tippy-root] .tippy-box:not([data-theme]) .tippy-arrow {
+    display: none;
+}
+
+/* Keyboard shortcuts in tooltips: small and gray, no key outlines. */
+:root.pz-embed [data-tippy-root] .tooltip-hotkey-hints {
+    margin: 0 0 0 8px;
+    gap: 2px;
+    align-self: center;
+}
+
+:root.pz-embed [data-tippy-root] span.tooltip-hotkey-hint {
+    padding: 0;
+    border: none;
+    color: var(--pz-ink-3);
+    font-size: 11px;
+}
