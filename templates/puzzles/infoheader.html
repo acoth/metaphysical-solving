@@ -95,7 +95,7 @@
                 .then(data => {
                     if (data.hunt) {
                         document.getElementById('user-hunt').textContent = data.hunt;
-                        location.reload();
+                        location.replace("{% url 'puzzles.views.overview' %}");
                     } else {
                         console.error("Error in response:", data.error);
                     }
