@@ -1,0 +1,9 @@
+# Lets the puzzle site show Zulip in an iframe. Not installed by install.sh:
+# copy to /etc/nginx/zulip-include/app.d/embed.conf on the Zulip server,
+# list the puzzle site's origins, then `nginx -t && systemctl reload nginx`.
+#
+# Browsers that support CSP use frame-ancestors (which can list other
+# origins); X-Frame-Options is only a fallback for very old browsers.
+
+add_header Content-Security-Policy "frame-ancestors https://*.puzzle-solv.ing https://puzzle-solv.ing";
+add_header X-Frame-Options SAMEORIGIN;

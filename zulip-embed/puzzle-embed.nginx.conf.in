@@ -1,0 +1,18 @@
+# Puzzle sidebar chat skin for Zulip (installed by zulip-embed/install.sh
+# from the metaphysical-solving repo; edit there, not here).
+#
+# Adds the skin's stylesheet and script to the web app page ("/") only.
+# Both do nothing unless Zulip is shown inside the puzzle site's iframe.
+# The files are served from /home/zulip/local-static/puzzle-embed/ by
+# Zulip's own /local-static location. @VERSION@ is a content hash, so
+# browsers fetch the new files after each install.
+
+location = / {
+    include uwsgi_params;
+
+    # nginx can only rewrite uncompressed responses.
+    uwsgi_param HTTP_ACCEPT_ENCODING "";
+
+    sub_filter_once on;
+    sub_filter '</head>' '<link id="pz-embed-css" rel="stylesheet" href="/local-static/puzzle-embed/puzzle-embed.css?v=@VERSION@"><script src="/local-static/puzzle-embed/puzzle-embed.js?v=@VERSION@"></script></head>';
+}

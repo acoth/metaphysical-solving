@@ -5,11 +5,14 @@
    - a single "subscribe first" notice in place of the composer when you
      aren't subscribed to the channel;
    - formatting rows that fit on one line, with the buttons that don't fit
-     moved into a "more" menu (which also holds "Open in Zulip").
+     moved into a "more" menu (which also holds "Open in Zulip");
+   - a single quiet cover over the composer while files upload;
+   - scrolling to your message after sending, instead of a banner;
+   - short tab names and key symbols in the help window.
 
-   Loading:
-   - Installed: nginx on the Zulip server adds this script (and the CSS) to
-     Zulip's pages; it does nothing unless the page is framed.
+   Loading (see README.md):
+   - Installed: install.sh sets up nginx on the Zulip server to add this
+     script and the CSS to the web app page; it does nothing unless framed.
    - Preview: run the loader snippet in the iframe's console context; it sets
      window.pzEmbedForce so the skin also works in a plain tab. */
 
@@ -49,8 +52,9 @@
     }
 
     var GATE_TEXT = "You can't send messages until you subscribe to this channel.";
-    // Also used by the closed composer, in puzzle-embed.css.
+    // The closed composer shows the same first part (puzzle-embed.css).
     var PLACEHOLDER = "Message this puzzle’s chat";
+    var PLACEHOLDER_HINT = PLACEHOLDER + " · Shift+⏎ for new line";
 
     var ICON_MORE =
         '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
@@ -369,8 +373,8 @@
             placeholderObserver.disconnect();
             placeholderObserver.observe(ta, {attributes: true, attributeFilter: ["placeholder", "aria-label"]});
         }
-        if (ta.getAttribute("placeholder") !== PLACEHOLDER) {
-            ta.setAttribute("placeholder", PLACEHOLDER);
+        if (ta.getAttribute("placeholder") !== PLACEHOLDER_HINT) {
+            ta.setAttribute("placeholder", PLACEHOLDER_HINT);
         }
         if (ta.getAttribute("aria-label") !== PLACEHOLDER) {
             ta.setAttribute("aria-label", PLACEHOLDER);
@@ -589,6 +593,145 @@
         }
     }
 
+    // ---------- Uploads: one quiet cover over the composer ----------
+
+    // Zulip shows a bulky banner per file (hidden in puzzle-embed.css). While
+    // any are uploading, cover the composer with "Uploading files…", a slim
+    // progress bar and Cancel. Error banners are left to Zulip.
+    var upload = null;
+    var uploadTimer = null;
+
+    function uploadBanners() {
+        return document.querySelectorAll("#compose_banners .upload_banner.info");
+    }
+
+    function ensureUploadCover() {
+        var host = document.getElementById("compose-container");
+        if (!host) {
+            return null;
+        }
+        if (!upload || !host.contains(upload)) {
+            upload = document.createElement("div");
+            upload.id = "pz-upload";
+            upload.hidden = true;
+            upload.setAttribute("role", "status");
+            upload.innerHTML =
+                '<span class="pz-upload-text"></span>' +
+                '<div class="pz-upload-track"><div class="pz-upload-fill"></div></div>' +
+                '<button type="button" class="pz-upload-cancel">Cancel</button>';
+            upload.querySelector(".pz-upload-cancel").addEventListener("click", function () {
+                // Zulip's own Cancel buttons (still in the DOM, just hidden).
+                var banners = uploadBanners();
+                for (var i = 0; i < banners.length; i++) {
+                    var b = banners[i].querySelector(".upload_banner_cancel_button");
+                    if (b) {
+                        b.click();
+                    }
+                }
+                updateUpload();
+            });
+            host.appendChild(upload);
+        }
+        return upload;
+    }
+
+    function updateUpload() {
+        var banners = uploadBanners();
+        var cover = banners.length || upload ? ensureUploadCover() : null;
+        if (!cover) {
+            return;
+        }
+        if (!banners.length) {
+            cover.hidden = true;
+            cover.querySelector(".pz-upload-fill").style.width = "0";
+            clearInterval(uploadTimer);
+            uploadTimer = null;
+            return;
+        }
+        var total = 0;
+        for (var i = 0; i < banners.length; i++) {
+            var bar = banners[i].querySelector(".moving_bar");
+            total += (bar && parseFloat(bar.style.width)) || 0;
+        }
+        var text = banners.length > 1 ? "Uploading " + banners.length + " files…" : "Uploading file…";
+        var label = cover.querySelector(".pz-upload-text");
+        if (label.textContent !== text) {
+            label.textContent = text;
+        }
+        cover.querySelector(".pz-upload-fill").style.width = Math.min(100, total / banners.length) + "%";
+        cover.hidden = false;
+        // Progress only changes an inline width, which the page observer
+        // doesn't see; poll while uploads are running.
+        if (!uploadTimer) {
+            uploadTimer = setInterval(updateUpload, 150);
+        }
+    }
+
+    // ---------- After sending: just scroll down ----------
+
+    // When you send while scrolled up, Zulip shows "Sent! Scroll down to view
+    // your message." (hidden in puzzle-embed.css). Press its button for you.
+    function autoScrollAfterSend() {
+        var button = document.querySelector("#compose_banners .sent_scroll_to_view .action-button");
+        if (button && !button.__pzClicked) {
+            button.__pzClicked = true;
+            button.click();
+        }
+    }
+
+    // ---------- Help window: short tab names, keys as symbols ----------
+
+    var HELP_TAB_LABELS = {
+        "keyboard-shortcuts": "Shortcuts",
+        "message-formatting": "Formatting",
+        "search-operators": "Search",
+    };
+
+    // Key names as symbols. Ctrl and Alt stay as words except on Macs, where
+    // Zulip itself shows ⌘ and ⌥ (and "Return" and "Delete" for Enter and
+    // Backspace, which map to the same symbols here).
+    var KEY_SYMBOLS = {
+        Shift: "⇧",
+        Enter: "⏎",
+        Return: "⏎",
+        Tab: "⇥",
+        Backspace: "⌫",
+        Delete: "⌫",
+    };
+
+    function prettifyHelp() {
+        var overlay = document.querySelector(".informational-overlays");
+        if (!overlay) {
+            return;
+        }
+        var tabs = overlay.querySelectorAll(".overlay-tabs .ind-tab[data-tab-key]");
+        for (var i = 0; i < tabs.length; i++) {
+            var label = HELP_TAB_LABELS[tabs[i].getAttribute("data-tab-key")];
+            if (label && tabs[i].textContent !== label) {
+                tabs[i].setAttribute("title", tabs[i].textContent);
+                tabs[i].textContent = label;
+            }
+        }
+        var keys = overlay.querySelectorAll("kbd:not([data-pz-key])");
+        for (var k = 0; k < keys.length; k++) {
+            var kbd = keys[k];
+            kbd.setAttribute("data-pz-key", "");
+            var name = kbd.textContent.trim();
+            if (kbd.children.length === 0 && KEY_SYMBOLS[name] && KEY_SYMBOLS[name] !== name) {
+                kbd.setAttribute("title", name);
+                kbd.textContent = KEY_SYMBOLS[name];
+            }
+            // " + " between keys: a small gray plus.
+            var next = kbd.nextSibling;
+            if (next && next.nodeType === 3 && /^\s*\+\s*$/.test(next.nodeValue)) {
+                var plus = document.createElement("span");
+                plus.className = "pz-kplus";
+                plus.textContent = "+";
+                next.parentNode.replaceChild(plus, next);
+            }
+        }
+    }
+
     // ---------- Wiring ----------
 
     var scheduled = false;
@@ -603,6 +746,9 @@
             updateGate();
             layoutBars();
             shortenGutterTimes();
+            updateUpload();
+            autoScrollAfterSend();
+            prettifyHelp();
             updateComposeHeight();
             updateScrollbar();
         });

@@ -26,6 +26,7 @@
     --pz-rule-strong: #cfd6dd;
     --pz-hover: rgba(23, 33, 43, 0.035);
     --pz-press: rgba(23, 33, 43, 0.07);
+    --pz-hover-solid: color-mix(in srgb, #17212b 3.5%, #ffffff); /* --pz-hover over --pz-bg */
     --pz-mention: #fff8e1;
     --pz-mention-bar: #e8b923;
     --pz-notice: #f4f6f8;
@@ -52,6 +53,7 @@
     --pz-rule-strong: #34434f;
     --pz-hover: rgba(255, 255, 255, 0.03);
     --pz-press: rgba(255, 255, 255, 0.07);
+    --pz-hover-solid: color-mix(in srgb, #ffffff 3%, #141d24);
     --pz-mention: #2f2a1a;
     --pz-mention-bar: #b8901c;
     --pz-notice: #1b2730;
@@ -73,6 +75,7 @@
         --pz-rule-strong: #34434f;
         --pz-hover: rgba(255, 255, 255, 0.03);
         --pz-press: rgba(255, 255, 255, 0.07);
+        --pz-hover-solid: color-mix(in srgb, #ffffff 3%, #141d24);
         --pz-mention: #2f2a1a;
         --pz-mention-bar: #b8901c;
         --pz-notice: #1b2730;
@@ -402,20 +405,37 @@
     text-decoration: underline;
 }
 
-/* Follow-up messages: the time shares the text's row and baseline, so it
-   lines up with the first line of the message. */
+/* Follow-up messages: the time shares the message's grid row, both pinned to
+   the top. Grid baseline alignment can't be used: an image or code block's
+   "baseline" is its bottom or its inner text, so the time drifted.
+   Text first: the time gets the text's 21px line box (14.5px × 1.45),
+   nudged 1.5px down so the smaller type sits on the same baseline. */
 :root.pz-embed .message_row:not(.messagebox-includes-sender) .message-time {
     grid-row: 2 !important;
     grid-column: 1 !important;
-    align-self: baseline;
+    align-self: start !important;
     justify-self: end;
+    margin-top: 2.5px; /* 1px text padding + 1.5px baseline nudge */
     font-size: 10.5px;
-    line-height: 1.45;
+    line-height: calc(14.5px * 1.45);
     opacity: 0;
 }
 
 :root.pz-embed .message_row:not(.messagebox-includes-sender) .message_content:not(.status-message) {
-    align-self: baseline;
+    align-self: start;
+}
+
+/* Anything else first (image, code block, spoiler, table, embed): the top of
+   the time's text meets the top of that block. */
+:root.pz-embed .message_row:not(.messagebox-includes-sender)
+    .messagebox-content:has(> .message_content > :first-child:not(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6))
+    .message-time,
+/* An uploaded image alone may come as a bare link paragraph before it. */
+:root.pz-embed .message_row:not(.messagebox-includes-sender)
+    .messagebox-content:has(> .message_content > p:first-child:has(> a:only-child[href*="/user_uploads/"]) + .message_inline_image)
+    .message-time {
+    margin-top: 0;
+    line-height: 1;
 }
 
 /* Gutter times are shortened to "12:35" by puzzle-embed.js so they fit the
@@ -504,36 +524,278 @@
     grid-area: reminders !important;
 }
 
+/* Reactions: small, flat chips with a hairline edge; no inner shadow or
+   heavy outline, and your own reactions just tinted (not bold). */
+:root.pz-embed .message_reactions {
+    gap: 4px;
+}
+
 :root.pz-embed .message_reactions .message_reaction {
-    border-radius: var(--pz-radius);
+    min-width: 0 !important;
+    height: 22px;
+    padding: 0 7px 0 5px !important;
+    gap: 4px;
+    border: none !important;
+    border-radius: 11px !important;
+    outline: 1px solid var(--pz-rule) !important;
+    outline-offset: -1px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--pz-ink-2) !important;
+    font-weight: 400 !important;
+}
+
+:root.pz-embed .message_reactions .message_reaction:hover {
+    background: var(--pz-press) !important;
 }
 
 :root.pz-embed .message_reactions .message_reaction.reacted {
-    background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-bg));
-    border-color: color-mix(in srgb, var(--pz-accent) 45%, transparent);
+    background: color-mix(in srgb, var(--pz-accent) 8%, var(--pz-bg)) !important;
+    outline-color: color-mix(in srgb, var(--pz-accent) 35%, transparent) !important;
+    outline-width: 1px !important;
+    color: var(--pz-accent-strong) !important;
 }
 
-/* Hover actions: a quiet toolbar at the right, centered on the name line
-   (or on the first line of text for follow-up messages). */
+:root.pz-embed .message_reactions .message_reaction .emoji {
+    width: 14px !important;
+    height: 14px !important;
+    margin: 0 !important;
+}
+
+:root.pz-embed .message_reactions .message_reaction .emoji_alt_code {
+    margin: 0 !important;
+    font-size: 11.5px;
+}
+
+:root.pz-embed .message_reactions .message_reaction_count {
+    margin: 0 !important;
+    font-size: 11.5px !important;
+    line-height: 1 !important;
+    color: inherit !important;
+}
+
+/* The "add reaction" chip at the end of the row. */
+:root.pz-embed .message_reactions .reaction_button {
+    height: 22px;
+    min-width: 0 !important;
+    padding: 0 6px !important;
+    border: none !important;
+    border-radius: 11px !important;
+    outline: 1px solid var(--pz-rule) !important;
+    outline-offset: -1px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--pz-icon-ink) !important;
+    display: flex;
+    align-items: center;
+}
+
+:root.pz-embed .message_reactions .reaction_button:hover {
+    background: var(--pz-press) !important;
+    color: var(--pz-ink-2) !important;
+}
+
+:root.pz-embed .message_reactions .reaction_button .emoji-message-control-button-container {
+    gap: 2px;
+}
+
+:root.pz-embed .message_reactions .reaction_button i {
+    color: inherit !important;
+}
+
+:root.pz-embed .message_reactions .reaction_button i::before {
+    width: 13px !important;
+    height: 13px !important;
+}
+
+:root.pz-embed .message_reactions .reaction_button .message_reaction_count {
+    font-weight: 400 !important;
+}
+
+/* ---------- Emoji picker ---------- */
+
+/* Lighter text and more air: Zulip's 600-weight labels render at 700 in
+   Atkinson Hyperlegible (which has only 400 and 700), so use 400. */
+:root.pz-embed .emoji-picker-popover .popover-filter-input-wrapper {
+    padding: 8px 8px 6px;
+}
+
+:root.pz-embed .emoji-picker-popover .popover-filter-input-wrapper .popover-filter-input {
+    margin: 0 !important;
+    padding: 5px 9px !important;
+    border: 1px solid var(--pz-rule) !important;
+    border-radius: var(--pz-radius) !important;
+    background: var(--pz-bg) !important;
+    box-shadow: none !important;
+    color: var(--pz-ink) !important;
+    font-size: 13px !important;
+}
+
+:root.pz-embed .emoji-picker-popover .popover-filter-input-wrapper .popover-filter-input:focus {
+    border-color: color-mix(in srgb, var(--pz-accent) 55%, var(--pz-rule)) !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-category-tabs {
+    padding: 0 6px 4px;
+    border-bottom: 1px solid var(--pz-rule);
+    background: transparent !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-tab-item {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    height: 26px !important;
+    padding: 0 !important;
+    border-radius: 5px;
+    font-size: 13px !important;
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-tab-item:hover {
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-tab-item.active {
+    background: var(--pz-press) !important;
+    color: var(--pz-ink);
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-emoji-map,
+:root.pz-embed .emoji-picker-popover .emoji-search-results-container {
+    padding-left: 6px !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-subheading,
+:root.pz-embed .emoji-picker-popover .emoji-popover-results-heading {
+    padding: 10px 4px 4px !important;
+    font-size: 11.5px !important;
+    font-weight: 400 !important;
+    letter-spacing: 0.02em;
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-emoji {
+    border-radius: 6px;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-popover-emoji:hover,
+:root.pz-embed .emoji-picker-popover .emoji-popover-emoji:focus {
+    background: var(--pz-press) !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-showcase-container {
+    min-height: 44px;
+    border-top: 1px solid var(--pz-rule);
+    background: transparent !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-showcase-container .emoji-preview {
+    left: 10px !important;
+    top: 10px !important;
+    width: 24px !important;
+    height: 24px !important;
+}
+
+:root.pz-embed .emoji-picker-popover .emoji-showcase-container .emoji-canonical-name {
+    top: 0 !important;
+    margin-left: 44px !important;
+    margin-right: 10px;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 44px;
+    color: var(--pz-ink-2);
+}
+
+/* Hover actions: bare slim icons at the right, centered on the top line
+   (the name, or a follow-up's first line of text; an image or block that
+   starts a follow-up gets them at its top), clear of the overlay scrollbar. Where they sit over
+   text, a soft gradient in the row's hover color fades it out behind them. */
+:root.pz-embed .message_row {
+    --pz-row-bg: var(--pz-hover-solid);
+}
+
+:root.pz-embed .message_row.direct_mention,
+:root.pz-embed .message_row.group_mention {
+    --pz-row-bg: var(--pz-mention);
+}
+
 :root.pz-embed .message_row .message_controls {
     position: absolute !important;
-    top: -2px;
-    right: 8px;
+    /* First text line: 2px row padding + 1px text padding; the line is
+       ~21px tall, and the icons 20px. */
+    top: 3px;
+    right: 14px;
     z-index: 2;
     display: flex;
     align-items: center;
-    height: 24px;
-    padding: 0 2px;
-    border: 1px solid var(--pz-rule);
-    border-radius: var(--pz-radius);
-    background: var(--pz-bg);
+    gap: 2px;
+    height: 20px;
+    margin: 0 !important;
+    padding: 0 0 0 20px;
+    border: none;
+    border-radius: 0;
+    background: linear-gradient(to right, transparent, var(--pz-row-bg) 18px);
     box-shadow: none;
     opacity: 0;
     pointer-events: none;
 }
 
+/* With a name line: centered on it (8px padding + 18px line, centre at
+   17px; the icons are 20px tall). */
 :root.pz-embed .message_row.messagebox-includes-sender .message_controls {
-    top: 5px;
+    top: 7px;
+}
+
+:root.pz-embed .message_row .message_controls .message_control_button,
+:root.pz-embed .message_row .message_controls .emoji-message-control-button-container,
+:root.pz-embed .message_row .message_controls .edit_content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 20px;
+    height: 20px;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+:root.pz-embed .message_row .message_controls .message-controls-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0 !important;
+    font-size: 15px;
+    border-radius: 4px;
+}
+
+:root.pz-embed .message_row .message_controls .message-controls-icon::before {
+    width: 15px !important;
+    height: 15px !important;
+}
+
+/* Just edit (or react), more and star: "Move message" stays in the more menu. */
+:root.pz-embed .message_row .message_controls .move_message_button {
+    display: none !important;
+}
+
+:root.pz-embed .message_row .message_controls,
+:root.pz-embed .message_row .message_controls .edit_content {
+    gap: 0;
+}
+
+:root.pz-embed .message_row .message_controls .message-controls-icon:hover {
+    background: var(--pz-press);
+}
+
+:root.pz-embed .message_row .message_controls .star_container:not(.empty-star) .message-controls-icon {
+    color: var(--pz-mention-bar);
 }
 
 :root.pz-embed .message_row .messagebox:hover .message_controls,
@@ -753,7 +1015,7 @@
     display: none !important;
 }
 
-/* Same wording as the open composer's placeholder (set in puzzle-embed.js). */
+/* Same wording as the start of the open composer's placeholder (set in puzzle-embed.js). */
 :root.pz-embed #legacy-closed-compose-box #left_bar_compose_reply_button_big::before {
     content: "Message this puzzle\2019s chat";
     font-size: 14.5px;
@@ -827,6 +1089,14 @@
     color: var(--pz-ink);
 }
 
+/* Grows with the text up to 6 lines (21px each, plus 16px padding), then
+   scrolls inside. */
+:root.pz-embed #compose-textarea,
+:root.pz-embed #preview_message_area {
+    max-height: calc(6 * 14.5px * 1.45 + 16px) !important;
+    overflow-y: auto !important;
+}
+
 :root.pz-embed #compose-textarea::placeholder {
     color: var(--pz-ink-3);
 }
@@ -850,7 +1120,7 @@
     gap: 6px;
     height: 36px;
     margin: 0 !important;
-    padding: 0 5px 4px 0;
+    padding: 0 8px 4px 0;
 }
 
 :root.pz-embed .message-send-controls {
@@ -1018,17 +1288,157 @@
     background: var(--pz-rule);
 }
 
-/* Scroll-to-bottom: a small square button. */
+/* Scroll-to-bottom: a slim full-width bar resting on top of the composer,
+   reading "Scroll to the end" with a small down arrow. */
 :root.pz-embed #scroll-to-bottom-button-underlay {
     display: none;
 }
 
+:root.pz-embed #scroll-to-bottom-button-container {
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 100% !important;
+    width: auto !important;
+    transition: visibility 0.2s, opacity 0.2s;
+}
+
+:root.pz-embed #scroll-to-bottom-button-clickable-area {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 :root.pz-embed #scroll-to-bottom-button {
-    border-radius: var(--pz-radius) !important;
-    background: var(--pz-raised) !important;
-    border: 1px solid var(--pz-rule) !important;
-    box-shadow: var(--pz-shadow) !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100% !important;
+    height: 24px !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-top: 1px solid var(--pz-rule) !important;
+    border-radius: 0 !important;
+    background: color-mix(in srgb, var(--pz-notice) 92%, transparent) !important;
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    box-shadow: none !important;
     color: var(--pz-ink-2) !important;
+    font-family: var(--pz-font);
+    font-size: 12px !important;
+    line-height: 1;
+}
+
+:root.pz-embed #scroll-to-bottom-button::before {
+    content: "Scroll to the end";
+}
+
+:root.pz-embed #scroll-to-bottom-button:hover {
+    background: color-mix(in srgb, var(--pz-ink) 7%, var(--pz-notice)) !important;
+    color: var(--pz-ink) !important;
+}
+
+:root.pz-embed #scroll-to-bottom-button .zulip-icon,
+:root.pz-embed #scroll-to-bottom-button .action-button-icon {
+    font-size: 10px !important;
+    width: auto !important;
+    height: auto !important;
+}
+
+/* The composer sits over the feed: keep it above everything in the feed,
+   including hovered rows (which are lifted for their toolbars). */
+:root.pz-embed #compose {
+    z-index: 20 !important;
+}
+
+:root.pz-embed #compose-container {
+    position: relative;
+}
+
+/* "Sent! Scroll down to view your message.": puzzle-embed.js scrolls there
+   instead, so the banner is never shown. */
+:root.pz-embed #compose_banners .sent_scroll_to_view {
+    display: none !important;
+}
+
+/* Uploads: Zulip's per-file banners are replaced by one cover over the whole
+   composer (#pz-upload, built by puzzle-embed.js). Error banners stay. */
+:root.pz-embed #compose_banners .upload_banner.info {
+    display: none !important;
+}
+
+:root.pz-embed #pz-upload {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    background: var(--pz-bg);
+    font-family: var(--pz-font);
+}
+
+:root.pz-embed #pz-upload[hidden] {
+    display: none;
+}
+
+:root.pz-embed #pz-upload .pz-upload-text {
+    font-size: 13px;
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed #pz-upload .pz-upload-track {
+    width: min(220px, 60%);
+    height: 3px;
+    border-radius: 2px;
+    background: var(--pz-rule);
+    overflow: hidden;
+}
+
+:root.pz-embed #pz-upload .pz-upload-fill {
+    width: 0;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--pz-accent);
+    transition: width 0.4s ease-out;
+}
+
+:root.pz-embed #pz-upload .pz-upload-cancel {
+    padding: 3px 10px;
+    border: 1px solid var(--pz-rule-strong);
+    border-radius: var(--pz-radius);
+    background: transparent;
+    color: var(--pz-ink-2);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+:root.pz-embed #pz-upload .pz-upload-cancel:hover {
+    background: var(--pz-press);
+    color: var(--pz-ink);
+}
+
+/* Autocomplete menus (code languages after ```, mentions, emoji): same
+   font, size and weight as the rest of the chat. */
+:root.pz-embed .typeahead.dropdown-menu,
+:root.pz-embed .typeahead.dropdown-menu :not(.zulip-icon):not(.emoji) {
+    font-family: var(--pz-font) !important;
+}
+
+:root.pz-embed .typeahead.dropdown-menu .typeahead-menu .simplebar-content > li > a {
+    padding: 4px 10px;
+    font-size: 13.5px;
+    line-height: 1.35;
+}
+
+:root.pz-embed .typeahead.dropdown-menu a strong.typeahead-strong-section {
+    font-weight: 400;
 }
 
 :root.pz-embed #typing_notifications {
@@ -1097,98 +1507,128 @@
 
 /* ---------- Thin line icons (generated by make_icons.py) ---------- */
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-preview,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-preview {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-preview,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-preview {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-compose-edit,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-compose-edit {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-compose-edit,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-compose-edit {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-attachment,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-attachment {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-attachment,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-attachment {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-smile-bigger,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-smile-bigger {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-smile-bigger,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-smile-bigger {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M8 14s1.5 2 4 2 4-2 4-2'/%3E%3Cpath d='M9 9h.01'/%3E%3Cpath d='M15 9h.01'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-link,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-link {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-link,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-link {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-bold,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-bold {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-bold,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-bold {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12h8a4 4 0 0 1 0 8H6z'/%3E%3Cpath d='M6 4h7a4 4 0 0 1 0 8H6z'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-italic,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-italic {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-italic,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-italic {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 4h-9'/%3E%3Cpath d='M14 20H5'/%3E%3Cpath d='M15 4 9 20'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-strikethrough,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-strikethrough {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-strikethrough,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-strikethrough {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 4H9a3 3 0 0 0-2.83 4'/%3E%3Cpath d='M14 12a4 4 0 0 1 0 8H6'/%3E%3Cpath d='M4 12h16'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-ordered-list,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-ordered-list {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-ordered-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-ordered-list {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6h11'/%3E%3Cpath d='M10 12h11'/%3E%3Cpath d='M10 18h11'/%3E%3Cpath d='M4 6h1v4'/%3E%3Cpath d='M4 10h2'/%3E%3Cpath d='M6 18H4c0-1 2-2 2-3s-1-1.5-2-1'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-unordered-list,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-unordered-list {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-unordered-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-unordered-list {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 6h13'/%3E%3Cpath d='M8 12h13'/%3E%3Cpath d='M8 18h13'/%3E%3Cpath d='M3 6h.01'/%3E%3Cpath d='M3 12h.01'/%3E%3Cpath d='M3 18h.01'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-quote,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-quote {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-quote,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-quote {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 6H3'/%3E%3Cpath d='M21 12H8'/%3E%3Cpath d='M21 18H8'/%3E%3Cpath d='M3 12v6'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-spoiler,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-spoiler {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-spoiler,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-spoiler {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.88 9.88a3 3 0 1 0 4.24 4.24'/%3E%3Cpath d='M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68'/%3E%3Cpath d='M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-code,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-code {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-code,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-code {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 18 6-6-6-6'/%3E%3Cpath d='m8 6-6 6 6 6'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-math,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-math {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-math,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-math {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 7V4H6l6 8-6 8h12v-3'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-poll,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-poll {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-poll,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-poll {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V10'/%3E%3Cpath d='M18 20V4'/%3E%3Cpath d='M6 20v-4'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-todo-list,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-todo-list {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-todo-list,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-todo-list {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 17 2 2 4-4'/%3E%3Cpath d='m3 7 2 2 4-4'/%3E%3Cpath d='M13 6h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 18h8'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-question,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-question {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-question,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-question {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) .zulip-icon-send,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button).zulip-icon-send {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-more-vertical-spread,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-more-vertical-spread {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='1'/%3E%3Ccircle cx='12' cy='12' r='1'/%3E%3Ccircle cx='12' cy='19' r='1'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-star,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-star {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.36l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-star-filled,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-star-filled {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill='black' d='M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.36l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-edit,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-edit {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-move-alt,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-move-alt {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v20'/%3E%3Cpath d='m15 19-3 3-3-3'/%3E%3Cpath d='m19 9 3 3-3 3'/%3E%3Cpath d='M2 12h20'/%3E%3Cpath d='m5 9-3 3 3 3'/%3E%3Cpath d='m9 5 3-3 3 3'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-smile,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-smile {
+    --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M8 14s1.5 2 4 2 4-2 4-2'/%3E%3Cpath d='M9 9h.01'/%3E%3Cpath d='M15 9h.01'/%3E%3C/svg%3E");
+}
+
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) .zulip-icon-send,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button).zulip-icon-send {
     --pz-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z'/%3E%3Cpath d='m21.85 2.15-10.94 10.93'/%3E%3C/svg%3E");
 }
 
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button) :is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-send)::before,
-:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button):is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-send)::before {
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button) :is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-more-vertical-spread, .zulip-icon-star, .zulip-icon-star-filled, .zulip-icon-edit, .zulip-icon-move-alt, .zulip-icon-smile, .zulip-icon-send)::before,
+:root.pz-embed :is(.compose-scrollable-buttons, .pz-menu-item, #compose-send-button, .message_controls, .message_reactions .reaction_button):is(.zulip-icon-preview, .zulip-icon-compose-edit, .zulip-icon-attachment, .zulip-icon-smile-bigger, .zulip-icon-link, .zulip-icon-bold, .zulip-icon-italic, .zulip-icon-strikethrough, .zulip-icon-ordered-list, .zulip-icon-unordered-list, .zulip-icon-quote, .zulip-icon-spoiler, .zulip-icon-code, .zulip-icon-math, .zulip-icon-poll, .zulip-icon-todo-list, .zulip-icon-question, .zulip-icon-more-vertical-spread, .zulip-icon-star, .zulip-icon-star-filled, .zulip-icon-edit, .zulip-icon-move-alt, .zulip-icon-smile, .zulip-icon-send)::before {
     content: "" !important;
     display: block;
     width: 16px;
@@ -1197,6 +1637,408 @@
     -webkit-mask: var(--pz-icon) center / contain no-repeat;
     mask: var(--pz-icon) center / contain no-repeat;
     vertical-align: middle;
+}
+
+/* ---------- Help window (shortcuts, formatting, search) ---------- */
+
+/* Fills the chat frame instead of floating as a dimmed dialog. */
+:root.pz-embed .informational-overlays .overlay-content {
+    position: fixed;
+    inset: 0;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+    background: var(--pz-bg);
+    color: var(--pz-ink);
+    font-family: var(--pz-font);
+}
+
+/* Tabs: plain words with an underline on the current one; × at the right.
+   Labels are shortened by puzzle-embed.js. */
+:root.pz-embed .informational-overlays .overlay-tabs {
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--pz-rule);
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .tab-switcher {
+    display: flex !important;
+    order: 1;
+    gap: 16px;
+    margin: 0 !important;
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .ind-tab {
+    display: flex !important;
+    align-items: center;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 10px 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: none !important;
+    color: var(--pz-ink-3) !important;
+    font-size: 13px;
+    box-shadow: none;
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .ind-tab:hover {
+    color: var(--pz-ink-2) !important;
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .ind-tab.selected {
+    color: var(--pz-ink) !important;
+    box-shadow: inset 0 -2px 0 var(--pz-accent);
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .exit {
+    order: 2;
+    display: flex;
+    align-items: center;
+    margin: 0 -4px 0 auto;
+    padding: 0 4px;
+    float: none;
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed .informational-overlays .overlay-tabs .exit:hover {
+    color: var(--pz-ink);
+}
+
+:root.pz-embed .informational-overlays .overlay-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+    padding: 0 !important;
+}
+
+:root.pz-embed .informational-overlays .overlay-modal {
+    height: 100%;
+    padding: 0;
+}
+
+:root.pz-embed .informational-overlays .overlay-modal .overlay-scroll-container {
+    height: 100% !important;
+    max-height: none !important; /* Zulip caps overlays at 60vh */
+    padding: 4px 12px 16px;
+    box-sizing: border-box;
+    text-align: start;
+}
+
+/* Tables: no boxes or stripes; hairlines between rows. */
+:root.pz-embed .informational-overlays table {
+    width: 100%;
+    margin: 0 0 4px !important;
+    border: none !important;
+    border-collapse: collapse;
+    border-radius: 0 !important;
+    background: none !important;
+    table-layout: auto !important;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+:root.pz-embed .informational-overlays table tr,
+:root.pz-embed .informational-overlays table td,
+:root.pz-embed .informational-overlays table th {
+    background: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+}
+
+:root.pz-embed .informational-overlays table td {
+    padding: 6px 0 !important;
+    border-bottom: 1px solid var(--pz-rule) !important;
+    vertical-align: middle;
+    text-align: start !important;
+    font-weight: 400 !important;
+    color: var(--pz-ink);
+}
+
+:root.pz-embed .informational-overlays table td + td {
+    padding-left: 12px !important;
+}
+
+:root.pz-embed .informational-overlays table th {
+    width: auto !important;
+    padding: 16px 0 4px !important;
+    text-align: start !important;
+    font-size: 11.5px;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em;
+    color: var(--pz-ink-2);
+}
+
+/* Shortcuts: what it does on the left, keys on the right. */
+:root.pz-embed .informational-overlays .hotkeys_table td.definition {
+    width: auto !important;
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed .informational-overlays .hotkeys_table td:not(.definition) {
+    width: 1%;
+    white-space: nowrap !important;
+    text-align: end !important;
+}
+
+/* Keys: plain symbols, no keycap boxes. */
+:root.pz-embed .informational-overlays kbd,
+:root.pz-embed .informational-overlays .hotkey {
+    font-family: var(--pz-font) !important;
+    font-weight: 400 !important;
+}
+
+:root.pz-embed .informational-overlays kbd {
+    display: inline;
+    min-width: 0;
+    min-height: 0;
+    margin: 0 1px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    text-shadow: none;
+    color: var(--pz-ink);
+    font-size: 13px;
+}
+
+:root.pz-embed .informational-overlays kbd .zulip-icon::before {
+    position: static;
+    transform: none;
+}
+
+:root.pz-embed .informational-overlays .arrow-key {
+    padding: 0 !important;
+    font-size: 14px !important;
+}
+
+:root.pz-embed .informational-overlays .pz-kplus {
+    margin: 0 1px;
+    color: var(--pz-ink-3);
+    font-size: 11px;
+}
+
+:root.pz-embed .informational-overlays .hotkey {
+    color: var(--pz-ink-3); /* "or" between alternatives */
+}
+
+/* Formatting and search: what you type, in code type; the result beside. */
+:root.pz-embed .informational-overlays #message-formatting-first-header,
+:root.pz-embed .informational-overlays #search-operators-first-header {
+    width: 45% !important;
+}
+
+:root.pz-embed .informational-overlays .help-table .preserve_spaces,
+:root.pz-embed .informational-overlays td.operator {
+    font-family: "Source Code Pro", ui-monospace, monospace;
+    font-size: 12px !important;
+    color: var(--pz-ink-2);
+    overflow-wrap: anywhere;
+}
+
+:root.pz-embed .informational-overlays .help-table .rendered_markdown > :last-child {
+    margin-bottom: 0;
+}
+
+:root.pz-embed .informational-overlays hr {
+    margin: 12px 0;
+    border: none;
+    border-top: 1px solid var(--pz-rule);
+}
+
+:root.pz-embed .informational-overlays a {
+    color: var(--pz-accent);
+}
+
+/* ---------- Dialogs (poll, to-do list, and Zulip's others) ---------- */
+
+:root.pz-embed .modal__overlay {
+    background: color-mix(in srgb, var(--pz-ink) 22%, transparent) !important;
+}
+
+:root.pz-embed .modal__container {
+    width: 100% !important;
+    max-width: calc(100% - 24px) !important;
+    border: 1px solid var(--pz-rule) !important;
+    border-radius: 8px !important;
+    background: var(--pz-bg) !important;
+    box-shadow: var(--pz-shadow);
+    font-family: var(--pz-font);
+    color: var(--pz-ink);
+}
+
+:root.pz-embed .modal__header,
+:root.pz-embed .modal__footer {
+    background: transparent !important;
+}
+
+:root.pz-embed .modal__header {
+    grid-template-columns: 14px minmax(0, 1fr) minmax(0, auto) 14px !important;
+}
+
+:root.pz-embed .modal__header:has(+ .modal__content) {
+    border-bottom: 1px solid var(--pz-rule) !important;
+}
+
+:root.pz-embed .modal__title {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    color: var(--pz-ink) !important;
+}
+
+:root.pz-embed .modal__close {
+    color: var(--pz-icon-ink) !important;
+}
+
+:root.pz-embed .modal__content {
+    padding: 12px 14px !important;
+    font-size: 13.5px;
+}
+
+:root.pz-embed .modal__content + .modal__footer {
+    padding: 10px 14px !important;
+    border-top: 1px solid var(--pz-rule) !important;
+}
+
+:root.pz-embed .modal__button {
+    padding: 6px 14px !important;
+    border-radius: var(--pz-radius) !important;
+    font-family: var(--pz-font) !important;
+    font-size: 13px !important;
+    transform: none !important;
+}
+
+:root.pz-embed .modal__button.dialog_exit_button {
+    background: transparent !important;
+    color: var(--pz-ink-2) !important;
+}
+
+:root.pz-embed .modal__button.dialog_exit_button:hover {
+    background: var(--pz-press) !important;
+}
+
+:root.pz-embed .modal__button.dialog_submit_button:not(.dangerous_action_button) {
+    margin-left: 8px;
+    background: var(--pz-accent) !important;
+}
+
+:root.pz-embed .modal__button.dialog_submit_button:not(.dangerous_action_button):hover {
+    background: var(--pz-accent-strong) !important;
+}
+
+:root.pz-embed .modal__container .modal_text_input {
+    padding: 6px 9px !important;
+    border: 1px solid var(--pz-rule-strong) !important;
+    border-radius: var(--pz-radius) !important;
+    background: var(--pz-bg);
+    box-shadow: none !important;
+    color: var(--pz-ink);
+    font-family: var(--pz-font);
+    font-size: 13.5px;
+}
+
+:root.pz-embed .modal__container .modal_text_input:focus {
+    border-color: color-mix(in srgb, var(--pz-accent) 60%, var(--pz-rule)) !important;
+}
+
+:root.pz-embed .modal__container .modal_text_input::placeholder {
+    color: var(--pz-ink-3);
+}
+
+/* Poll and to-do forms */
+:root.pz-embed #add-poll-modal,
+:root.pz-embed #add-todo-modal {
+    max-height: calc(100% - 24px) !important;
+}
+
+:root.pz-embed #add-poll-form .poll-label,
+:root.pz-embed #add-todo-form .todo-label {
+    margin: 8px 0 4px !important;
+    font-size: 12px;
+    font-weight: 400 !important;
+    color: var(--pz-ink-2);
+}
+
+:root.pz-embed #add-poll-form .poll-label:first-child,
+:root.pz-embed #add-todo-form .todo-label:first-child {
+    margin-top: 0 !important;
+}
+
+:root.pz-embed #add-poll-form > p,
+:root.pz-embed #add-todo-form > p {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--pz-ink-3);
+}
+
+:root.pz-embed #add-poll-form .poll-question-input-container,
+:root.pz-embed #add-todo-form .todo-title-input-container {
+    margin-bottom: 6px !important;
+}
+
+:root.pz-embed :is(#add-poll-form, #add-todo-form) .option-row {
+    gap: 6px !important;
+    margin-top: 6px !important;
+}
+
+:root.pz-embed :is(#add-poll-form, #add-todo-form) .option-row:first-child {
+    margin-top: 0 !important;
+}
+
+:root.pz-embed :is(#add-poll-form, #add-todo-form) .option-row .drag-icon {
+    font-size: 12px;
+    color: var(--pz-ink-3) !important;
+}
+
+:root.pz-embed :is(#add-poll-form, #add-todo-form) .option-row .delete-option {
+    color: var(--pz-icon-ink) !important;
+}
+
+:root.pz-embed :is(#add-poll-form, #add-todo-form) .option-row .delete-option:hover {
+    color: #c0392b !important;
+}
+
+/* To-do rows: the task above its description (side by side is too
+   cramped in the sidebar), grip and delete either side. */
+:root.pz-embed #add-todo-form .option-row {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "grip task delete"
+        "grip desc delete";
+    row-gap: 4px !important;
+}
+
+:root.pz-embed #add-todo-form .option-row + .option-row {
+    margin-top: 10px !important;
+}
+
+:root.pz-embed #add-todo-form .option-row .drag-icon {
+    grid-area: grip;
+}
+
+:root.pz-embed #add-todo-form .option-row .todo-input {
+    grid-area: task;
+    width: auto !important;
+    max-width: none !important;
+}
+
+:root.pz-embed #add-todo-form .option-row .todo-description-container {
+    grid-area: desc;
+}
+
+:root.pz-embed #add-todo-form .option-row .delete-option {
+    grid-area: delete;
 }
 
 /* ---------- Tooltips ---------- */
