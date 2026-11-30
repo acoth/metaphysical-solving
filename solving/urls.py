@@ -80,6 +80,7 @@ urlpatterns = [
     # Redirects to the puzzle's external page on writing team's site, and logs the view
     # for the user.
     re_path(r'^puzzle/linkout/(\d+)/$',  views.puzzle_linkout, name='puzzles.views.puzzle_linkout'),
+    re_path(r'^round/linkout/(\d+)/$',  views.round_linkout, name='puzzles.views.round_linkout'),
 
 
     re_path(r'^zulip_dm/(\d+)/$',views.zulip_dm,name='puzzles.views.zulip_dm'),

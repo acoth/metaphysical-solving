@@ -13,8 +13,8 @@ from datetime import timedelta
 
 from collections import defaultdict
 
-from django.http import  JsonResponse
-from django.shortcuts import render, redirect
+from django.http import  Http404, JsonResponse
+from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.urls import reverse
@@ -27,7 +27,7 @@ from django.views.decorators.http import require_POST
 from django.utils.timezone import now
 
 from puzzles.models import AccessLog, Config, Hunt, JitsiRooms, Location, Priority, Puzzle, PuzzleWrongAnswer, QueuedAnswer, \
-    Round, Status, SubmittedAnswer, Tag, UploadedFile, UserProfile, QueuedHint
+    Round, RoundLinkout, Status, SubmittedAnswer, Tag, UploadedFile, UserProfile, QueuedHint
 from puzzles.googlespreadsheet import get_last_revs
 from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solvers_by_puzzle
 
@@ -119,7 +119,8 @@ def api_user_hunt(request):
         if updated_hunt:
             return JsonResponse({"hunt": updated_hunt.name})
         else:
-            return JsonResponse({"hunt": "--current--"})
+            current = Hunt.current()
+            return JsonResponse({"hunt": f"Current Hunt ({current.name})" if current else "Current Hunt"})
 
     return JsonResponse({"error": "Invalid request method"}, status=400)
 
@@ -283,6 +284,9 @@ def api_overview(request):
     # 2 queries: per-puzzle activity, batched.
     solver_counts = recent_solver_counts()
     linked_out = linked_out_puzzle_ids(request.user)
+    # 1 query: rounds whose own page this user has opened.
+    linked_out_rounds = set(RoundLinkout.objects.filter(user=request.user, round_id__in=round_ids)
+                            .values_list('round_id', flat=True))
 
     def quick_puzzle_info(puzzle):
         p_info = {
@@ -318,6 +322,8 @@ def api_overview(request):
         round_dict["id"] = round.id
         round_dict["description"] = round.description if round.description else ""
         round_dict["url"] = round.url
+        if round.url:
+            round_dict["unopened"] = round.id not in linked_out_rounds
         if round.parent_round:
             round_dict["parent_round"] = round.parent_round.name
             round_dict["parent_round_id"] = round.parent_round_id
@@ -566,6 +572,15 @@ def puzzle_linkout(request,puzzle_id):
     userLog.linkedOut = True
     userLog.save()
     return redirect(puzzle.url)
+
+# A redirector to a round's own page, noting that this user has opened it
+@login_required
+def round_linkout(request, round_id):
+    round = get_object_or_404(Round, id=round_id)
+    if not round.url:
+        raise Http404("This round has no page.")
+    RoundLinkout.objects.get_or_create(round=round, user=request.user)
+    return redirect(round.url)
 
 # Redirector to the puzzle's Google Sheet
 @login_required

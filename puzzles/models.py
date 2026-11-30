@@ -565,6 +565,18 @@ class AccessLog(models.Model):
     def __str__(self):
         return self.puzzle.title + " / " + self.user.email
 
+class RoundLinkout(models.Model):
+    """A user has opened a round's own page (Round.url) through the round link-out."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    round = models.ForeignKey('Round', on_delete=models.CASCADE)
+    when = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'round'], name='one_round_linkout_per_user')]
+
+    def __str__(self):
+        return self.round.name + " / " + self.user.email
+
 class JitsiRooms(OrderedModel):
     class Meta(OrderedModel.Meta):
         verbose_name_plural = "JitsiRooms"

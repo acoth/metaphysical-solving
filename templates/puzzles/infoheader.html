@@ -20,10 +20,29 @@
       }
     }
 
+    // Compliments for the user popup greeting; a new one each time it opens.
+    const GREETING_ADJECTIVES = [
+      "dashing", "splendid", "radiant", "sharp", "fabulous", "marvelous", "wonderful", "terrific", "fantastic", "brilliant",
+      "dazzling", "stellar", "superb", "excellent", "lovely", "delightful", "charming", "cheerful", "bright", "sunny",
+      "glowing", "vibrant", "lively", "spirited", "energetic", "refreshed", "rested", "relaxed", "calm", "serene",
+      "confident", "capable", "clever", "smart", "sharp-witted", "quick-witted", "resourceful", "inventive", "creative", "curious",
+      "focused", "determined", "unstoppable", "ready", "prepared", "poised", "composed", "collected", "graceful", "elegant",
+      "stylish", "dapper", "snazzy", "spiffy", "natty", "sleek", "polished", "distinguished", "refined", "classy",
+      "cool", "groovy", "awesome", "amazing", "wondrous", "magnificent", "majestic", "heroic", "valiant", "bold",
+      "brave", "fearless", "daring", "adventurous", "intrepid", "unflappable", "steady",
+      "fresh", "perky", "peppy", "chipper", "upbeat", "jolly", "jovial", "merry", "happy",
+      "joyful", "gleeful", "sparkly", "luminous", "shiny", "keen", "eager", "inspired", "insightful", "wise",
+      "astute", "perceptive", "observant", "brainy", "puzzle-ready", "victorious", "triumphant", "legendary", "epic"
+    ];
+
     // This toggles the user info popup to appear and disappear.
     function toggleUserPopup() {
       const userpopup = document.getElementById('userpopup');
       userpopup.classList.toggle('active');
+      if (userpopup.classList.contains('active')) {
+        document.getElementById('greeting-adjective').textContent =
+          GREETING_ADJECTIVES[Math.floor(Math.random() * GREETING_ADJECTIVES.length)];
+      }
     }
 
     // This closes the user info popup when elsewhere on the page is clicked.
@@ -74,9 +93,7 @@
             const hunt_select = document.getElementById('hunt-select');
 
             const formData = new FormData();
-            if (hunt_select.value.startsWith("--current--"))
-                    formData.append('hunt', "");
-            else
+            // The "Current Hunt" option has an empty value: follow whichever hunt is current.
             formData.append('hunt', hunt_select.value);
 
             fetch("{% url 'puzzles.views.user_hunt' %}", {
@@ -205,10 +222,7 @@
       <div class="user-info">
         <span class="username">{{ user.first_name }}</span>
         <span class="location" id="user-location">{{ user.userprofile.location }}</span>
-         <span class="location" id="user-hunt">{% if user.userprofile.active_hunt %}
-          {{ user.userprofile.active_hunt }}
-        {% else %} <i>--current--</i> ({{current_hunt}})
-           {% endif %} </span>
+        <span class="location" id="user-hunt">{% if user.userprofile.active_hunt %}{{ user.userprofile.active_hunt }}{% else %}Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}{% endif %}</span>
       </div>
       {% if user.userprofile.picture %}
         <img class="user-avatar" src="/profile_photo" />
@@ -217,6 +231,16 @@
       {% endif %}
     </div>
 </header>
+<script>
+  // Publish the user badge's width so the puzzle info bar can keep clear of it.
+  (() => {
+    const badge = document.getElementById('user-header');
+    const publish = () => document.documentElement.style.setProperty(
+        '--user-header-w', badge.offsetWidth + 'px');
+    publish();
+    new ResizeObserver(publish).observe(badge);
+  })();
+</script>
 
 <!-- The popup that appears when the user info is clicked -->
 <div class="userpopup" id="userpopup">
@@ -229,7 +253,7 @@
     Hi, {{ user.first_name }}.
   </div>
   <div class="user-popup-greeting">
-    You are looking dashing today.
+    You are looking <span id="greeting-adjective">dashing</span> today.
   </div>
   <div class="user-popup-tools">
     <div class="user-popup-logout">
@@ -246,14 +270,18 @@
         <i class="ti ti-chevron-down select-icon"></i>
         </div>
     </div>
-      <div id="huntinfo">
+      <div id="huntinfo" class="user-popup-hunt">
       <div class="user-popup-location-header">Change your Hunt:</div>
         <div class="selectwrap">
         <select onchange="changeUserHunt()" id="hunt-select" name="hunt">
-              <option {% if not hunt %} selected="true"{% endif %}> --current-- ({{current_hunt}}) </option>
+             <optgroup label="Current Hunt">
+               <option value=""{% if not user.userprofile.active_hunt %} selected{% endif %}>Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}</option>
+             </optgroup>
+             <optgroup label="Other Hunts">
              {% for hunt in hunts %}
-                 <option {% if hunt == user.userprofile.active_hunt %} selected="true"{% endif %}>{{ hunt.name }}</option>
+               <option value="{{ hunt.name }}"{% if hunt == user.userprofile.active_hunt %} selected{% endif %}>{{ hunt.name }}</option>
              {% endfor %}
+             </optgroup>
         </select>
         <i class="ti ti-chevron-down select-icon"></i>
         </div>

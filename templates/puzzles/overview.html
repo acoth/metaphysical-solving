@@ -30,7 +30,7 @@
         <i class="ti ti-loader-2 loader-icon"></i>
     </div>
 </div>
-<div id="last-updated"></div>
+<div id="last-updated"><span id="last-updated-text"></span><button id="refresh-now" class="refresh-now" title="Update now" aria-label="Update now" onclick="refreshNow()"><i class="ti ti-refresh"></i></button></div>
 <div id="filter-buttons">
     <button onClick="toggleFilterPopup()">
         <i class="ti ti-adjustments-horizontal"></i>
@@ -493,7 +493,7 @@
       insight:'<path d="M8 1.7 14.3 8 8 14.3 1.7 8Z" fill="currentColor"/>',
       extract:'<circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2.75a5.25 5.25 0 0 0 0 10.5Z" fill="currentColor"/>',
       blocked:'<circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.4 11.6 11.6 4.4" stroke="currentColor" stroke-width="1.6"/>',
-      dead:   '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      dead:   '<circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6.2" cy="6.9" r=".9" fill="currentColor"/><circle cx="9.8" cy="6.9" r=".9" fill="currentColor"/><path d="M5.7 11.1q2.3-2 4.6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
       solved: '<path d="M3.2 8.4 6.6 11.6 12.9 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     };
     const statusIcon = k => `<svg class="ov-ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -601,12 +601,17 @@
         : `<span class="ov-aside"><button class="ov-solvers ov-history" title="Show solver history" aria-label="Show solver history" onClick="viewSolvers(${p.id})"><i class="ti ti-history"></i></button></span>`;
     }
 
-    // High/ASAP priority, shown under the status (unsolved puzzles only).
+    // Low/High/ASAP priority, shown under the status (unsolved puzzles only).
+    const PRIORITY_LOZENGE = {
+      low:  { full: 'Low',           short: '↓' },
+      high: { full: 'High priority', short: '!' },
+      asap: { full: 'ASAP',          short: '!!' },
+    };
     function priorityHtml(p) {
       const prio = (p.priority || '').replace(/!/g, '');
-      if (p.answer || (prio !== 'high' && prio !== 'asap')) return '';
-      const full = prio === 'asap' ? 'ASAP' : 'High priority';
-      return `<span class="ov-prio ov-prio-${prio}" title="${full}"><span class="ov-prio-full">${full}</span><span class="ov-prio-short" aria-hidden="true">${prio === 'asap' ? '!!' : '!'}</span></span>`;
+      const lz = PRIORITY_LOZENGE[prio];
+      if (p.answer || !lz) return '';
+      return `<span class="ov-prio ov-prio-${prio}" title="${lz.full}"><span class="ov-prio-full">${lz.full}</span><span class="ov-prio-short" aria-hidden="true">${lz.short}</span></span>`;
     }
 
     function tagsHtml(p) {
@@ -678,15 +683,28 @@
       const help = st.ps.filter(needsHelp).length;
       const prog = st.ps.filter(p => ['active', 'got'].includes(kindOf(p))).length;
       const idle = st.ps.filter(p => !p.answer && p.status === 'not started').length;
+      // A round with its own page gets the link-out icon, and a blue dot until this user opens it.
+      const ext = round.url
+        ? `<a class="ov-ext ov-rootext" href="/round/linkout/${round.id}/" target="_blank" title="Open the round page" aria-label="Open the round page" onClick="markRoundOpened(${round.id})"><i class="ti ti-external-link"></i></a>` : '';
+      const dot = round.url && round.unopened ? '<span class="ov-rdot" title="You haven\'t opened this round\'s page yet"></span>' : '';
       return `<section class="ov-panel" id="round-block-${key}">
         <div class="ov-root">
-          ${toggleButton(key, `<span><span class="ov-rootname">${esc(round.round)}</span>${round.description ? `<span class="ov-rootdesc">${esc(round.description)}</span>` : ''}</span>`)}
+          <div class="ov-roottitle">${toggleButton(key, `<span><span class="ov-rootname">${dot}${esc(round.round)}</span>${round.description ? `<span class="ov-rootdesc">${esc(round.description)}</span>` : ''}</span>`)}${ext}</div>
           <div class="ov-rootcount"><b>${st.solved}</b> of ${st.total} solved</div>
           <div class="ov-rootbar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></div>
           <div class="ov-summary">${help ? `<button onClick="applyQuickFilter('help')">${help} need${help === 1 ? 's' : ''} help</button>, ` : ''}${prog} in progress, ${idle} not started</div>
         </div>
         ${isCollapsed(key) ? '' : items}
       </section>`;
+    }
+
+    // The link-out records the visit server-side; drop the dot now rather than at the next refresh.
+    function markRoundOpened(id) {
+      const round = puzzleData?.rounds?.find(r => r.id === id);
+      if (round && round.unopened) {
+        round.unopened = false;
+        renderDashboard(puzzleData);
+      }
     }
 
     function toggleRound(key) {
@@ -766,7 +784,7 @@
           html = `<p class="ov-empty">${msg}</p>`;
         }
         container.innerHTML = html;
-        document.getElementById('last-updated').textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
+        document.getElementById('last-updated-text').textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
     }
 
       // Function to fetch and update data
@@ -784,6 +802,18 @@
               renderDashboard(data);
           } catch (error) {
               console.error('Error fetching puzzle data:', error);
+          }
+      }
+
+      // The reload button by "Last updated": fetch now, spinning until done.
+      async function refreshNow() {
+          const button = document.getElementById('refresh-now');
+          if (button.classList.contains('spinning')) return;
+          button.classList.add('spinning');
+          try {
+              await fetchAndUpdate();
+          } finally {
+              button.classList.remove('spinning');
           }
       }
 

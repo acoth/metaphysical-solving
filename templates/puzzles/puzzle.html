@@ -4,6 +4,7 @@
 
 {% block header %}{% include "puzzles/infoheader.html" with compact_header="compact-header" %}{% endblock %}
 
+{% block body_class %}page-puzzle{% endblock %}
 {% block title %} {{ title }} {% endblock %}
 {% block externaljs %}
   <script src="https://cdnjs.cloudflare.com/ajax/libs/split.js/1.6.5/split.min.js"></script>
