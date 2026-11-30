@@ -225,7 +225,11 @@
     fileUploader = new FileUploader('upload-component', {
             puzzleId: puzzle_data.puzzle.id,
             uploadUrl: '/api_upload_files',
-            onSuccess: (result) => updateUploadedFiles(result.files),
+            onSuccess: (result) => {
+                puzzle_data.puzzle.uploaded_files = result.files;
+                updateUploadedFiles(result.files);
+                fetchAndUpdateInfoBar();
+            },
             onError: (error) => console.error('Upload failed:', error)
         });
   }
