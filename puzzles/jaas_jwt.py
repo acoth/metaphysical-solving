@@ -3,7 +3,7 @@
 import sys, os, time, uuid
 #from authlib.jose import jwt
 from joserfc import jwt
-from joserfc.jwk import OctKey
+from joserfc.jwk import RSAKey
 
 class JaaSJwtBuilder:
     """
@@ -170,7 +170,7 @@ class JaaSJwtBuilder:
         self.payloadClaims['context'] = context
         self.payloadClaims['iss'] = 'chat'
         self.payloadClaims['aud'] = 'jitsi'
-        o_key = OctKey.import_key(key)
+        o_key = RSAKey.import_key(key)
         return jwt.encode(self.header, self.payloadClaims, o_key)
 
 def main(argv):
