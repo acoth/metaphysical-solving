@@ -9,7 +9,7 @@ from django.contrib import admin
 admin.autodiscover()
 
 urlpatterns = [
-    path('login/', TemplateView.as_view(template_name='login.html'), name='login'),
+    path('login/', TemplateView.as_view(template_name='puzzles/login.html'), name='login'),
 
     re_path(r'^$', views.welcome),
 
