@@ -713,7 +713,7 @@ def jitsi_page(request, room_id, start_muted=False):
                   context = {
                       'jaas_app_id':jaas_app_id,
                       'jitsi_room_id':jaas_app_id+"/"+room_id,
-                      'jwt':token.decode(encoding='utf-8'),
+                      'jwt':token,
                       'start_muted': start_muted,
                   })
 
