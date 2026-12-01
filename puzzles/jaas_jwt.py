@@ -1,7 +1,9 @@
 #!/usr/bin/python
 
 import sys, os, time, uuid
-from authlib.jose import jwt
+#from authlib.jose import jwt
+from joserfc import jwt
+from joserfc.jwk import OctKey
 
 class JaaSJwtBuilder:
     """
@@ -168,7 +170,8 @@ class JaaSJwtBuilder:
         self.payloadClaims['context'] = context
         self.payloadClaims['iss'] = 'chat'
         self.payloadClaims['aud'] = 'jitsi'
-        return jwt.encode(self.header, self.payloadClaims, key)
+        o_key = OctKey.import_key(key)
+        return jwt.encode(self.header, self.payloadClaims, o_key)
 
 def main(argv):
     try:
