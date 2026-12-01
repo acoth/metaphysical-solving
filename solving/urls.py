@@ -1,5 +1,6 @@
 from django.urls import re_path, include, path
 from django.views.generic.base import RedirectView
+from django.views.generic import TemplateView
 from puzzles import views
 from django.conf import settings
 
@@ -8,6 +9,8 @@ from django.contrib import admin
 admin.autodiscover()
 
 urlpatterns = [
+    path('login/', TemplateView.as_view(template_name='login.html'), name='login'),
+
     re_path(r'^$', views.welcome),
 
     # Endpoints

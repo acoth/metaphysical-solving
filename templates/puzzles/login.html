@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+   <title>Redirecting to Google...</title>
+</head>
+<body>
+    <p>Redirecting to Google sign-in...</p>
+
+    <form id="google-login-form" method="post" action="{% url 'social:begin' 'google-oauth2' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.GET.next|default:'/' }}">
+        <noscript>
+            <button type="submit">Continue with Google</button>
+        </noscript>
+    </form>
+
+    <script>
+        document.getElementById('google-login-form').submit();
+    </script>
+</body>
+</html>

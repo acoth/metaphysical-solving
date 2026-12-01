@@ -121,7 +121,7 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = 'solving.urls'
 
-LOGIN_URL = '/login/google-oauth2/'
+LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 
 SOCIAL_AUTH_GOOGLE_OAUTH2_KEY    = open('configuration/google-oauth2-client-id').read().strip()
