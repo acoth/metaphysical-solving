@@ -373,29 +373,39 @@
         Privacy
       </a>
     </li>
+      {% if bug_reports %}
+        <hr class="menu-divider"/>
+    <li class="sidebar-item">
+      <a href="/report/" target="_blank" class="sidebar-link">
+        <i class="ti ti-bug"></i>
+        Site Feedback/Report a Bug
+      </a>
+    </li>
+    {% endif %}
     {% if admin_link %}
     <hr class="menu-divider"/>
     <li class="sidebar-item">
       <a href="/admin/" target="_blank" class="sidebar-link">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-tool"></i>
         Manual Database CRUD
       </a>
     </li>
     <li class="sidebar-item">
       <a href="/unloved/" target="_blank" class="sidebar-link">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-chart-histogram"></i>
         Unloved Puzzles Stats
       </a>
     </li>
     <li class="sidebar-item">
       <a href="/hints/" target="_blank" class="sidebar-link">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-sparkle-highlight"></i>
         The Hinterlands
       </a>
     </li>
 
 
     {% endif %}
+
   </ul>
 </nav>
 <!-- Shaded overlay under the menu -->

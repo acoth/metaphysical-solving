@@ -108,4 +108,5 @@ urlpatterns = [
     re_path(r'^privacy/',RedirectView.as_view(url=settings.PRIVACY_URL),name='privacy'),
     re_path(r'^help/',RedirectView.as_view(url=settings.HELP_URL),name='help'),
     re_path(r'^generalhelp/',RedirectView.as_view(url=settings.GENERALHELP_URL),name='generalhelp'),
+    re_path(r'^report/',RedirectView.as_view(url=settings.BUG_REPORT_URL),name='bug_report'),
 ]

@@ -86,6 +86,10 @@ def base_context(d = {}):
     d1['admin_link']=settings.SHOW_ADMIN_LINK
     d1['hunts'] = Hunt.objects.all()
     d1['current_hunt'] = Hunt.current()
+    try:
+        d1['bug_reports'] = settings.BUG_REPORTS_ENABLED
+    except AttributeError:
+        d1['bug_reports'] = False
     return d1
 
 # An API endpoint for updating user location
