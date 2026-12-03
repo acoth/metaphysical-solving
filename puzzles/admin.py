@@ -25,8 +25,12 @@ class RoundInline(admin.TabularInline):
 	extra = 0
 	show_change_link = True
 
-class HuntAdmin(OrderedModelAdmin):
+class HuntResource(resources.ModelResource):
+	class Meta:
+		model = Hunt
+class HuntAdmin(ImportExportMixin,OrderedModelAdmin):
 	list_display = ('name', 'id', 'is_current', 'move_up_down_links')
+	resource_classes = [HuntResource]
 	inlines = [RoundInline]
 admin.site.register(Hunt, HuntAdmin)
 
