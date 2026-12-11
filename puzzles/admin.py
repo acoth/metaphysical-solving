@@ -76,6 +76,9 @@ class PuzzleResource(resources.ModelResource):
 class PuzzleAdmin(ImportExportMixin,OrderedModelAdmin):
 	list_display = ('title', 'id', 'status', 'priority', 'answer', 'move_up_down_links')
 	list_filter = ('status', 'priority', 'rounds__hunt', 'rounds')
+	list_per_page = 1000
+	search_fields = ('title',)
+	ordering = ('-status',)
 	search_fields = ('title', 'answer')
 	filter_horizontal = ('rounds',)
 	resource_classes = [PuzzleResource]
