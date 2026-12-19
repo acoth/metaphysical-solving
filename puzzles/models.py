@@ -242,7 +242,7 @@ def wrong_answer_message(**kwargs):
     if kwargs['created']:
         wa = kwargs['instance']
         zulip_send(user='b+status',
-                   stream='puzzles%d' % (wa.puzzle.zulip_stream_suffix()),
+                   stream='puzzles%s' % (wa.puzzle.zulip_stream_suffix()),
                    subject=wa.puzzle.zulip_topic(),
                    message='Wrong answer: %s' % wa.answer)
 
