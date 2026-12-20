@@ -113,8 +113,26 @@ class PuzzleAdmin(ImportExportMixin,OrderedModelAdmin):
 
 admin.site.register(Puzzle, PuzzleAdmin)
 
-admin.site.register(PuzzleWrongAnswer)
+class FilteredAdmin(OrderedModelAdmin):
+	def get_form(self, request, obj=None, **kwargs):
+		form = super().get_form(request, obj, **kwargs)
+		active_hunt=UserProfile.objects.get(user=request.user).active_hunt
+		if active_hunt:
+			form.base_fields['puzzle'].queryset = Puzzle.objects.filter(hunt=active_hunt)
+		else:
+			form.base_fields['puzzle'].queryset = Puzzle.objects.all()
+		return form
+
+admin.site.register(PuzzleWrongAnswer,FilteredAdmin)
 class SubmittedAnswerAdmin(admin.ModelAdmin):
+	def get_form(self, request, obj=None, **kwargs):
+		form = super().get_form(request, obj, **kwargs)
+		active_hunt=UserProfile.objects.get(user=request.user).active_hunt
+		if active_hunt:
+			form.base_fields['puzzle'].queryset = Puzzle.objects.filter(hunt=active_hunt)
+		else:
+			form.base_fields['puzzle'].queryset = Puzzle.objects.all()
+		return form
 	list_display = ('puzzle', 'answer', 'user', 'backsolved', 'success', 'timestamp')
 	list_filter = ('timestamp', 'backsolved', 'success')
 	search_fields = ('answer',)
@@ -138,9 +156,10 @@ class DriveAdmin(OrderedModelAdmin):
 admin.site.register(PuzzleFolder,DriveAdmin)
 admin.site.register(PuzzleTemplate,DriveAdmin)
 
-admin.site.register(UploadedFile,admin.ModelAdmin)
-admin.site.register(QueuedAnswer,OrderedModelAdmin)
-admin.site.register(QueuedHint,OrderedModelAdmin)
+
+admin.site.register(UploadedFile,FilteredAdmin)
+admin.site.register(QueuedAnswer,FilteredAdmin)
+admin.site.register(QueuedHint,FilteredAdmin)
 
 class UserProfileAdmin(admin.ModelAdmin):
 	list_display = ('user','id','active_hunt')
