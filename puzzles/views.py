@@ -360,7 +360,7 @@ def build_puzzle_dict(user, puzzle_id):
     puzzle_dict["priorities"] = [str(priority) for priority in Priority.objects.all()]
     
     puzzle = (Puzzle.objects
-              .select_related('status', 'priority')
+              .select_related('status', 'priority', 'hunt')
               .prefetch_related('tags', 'rounds',
                                 Prefetch('queuedhint_set',
                                          queryset=QueuedHint.objects.select_related('user').order_by('-id'),
@@ -371,7 +371,8 @@ def build_puzzle_dict(user, puzzle_id):
         "title": puzzle.title,
         "url": puzzle.url,
         "id": puzzle.id,
-        "hints": [{"user": f"{hint.user.first_name} {hint.user.last_name}",
+        "hints": [{"id": hint.id,
+                   "user": f"{hint.user.first_name} {hint.user.last_name}",
                    "user_id": hint.user.id,
                    "details": hint.details,
                    "response": hint.response,
@@ -379,6 +380,7 @@ def build_puzzle_dict(user, puzzle_id):
                    "urgent": hint.urgent,
                    "resolved": hint.resolved
                   } for hint in puzzle.hints_newest_first],
+        "solvers_can_resolve_hints": bool(puzzle.hunt and puzzle.hunt.solvers_can_resolve_hints),
         "tags": puzzle.tag_list(),
         "description": puzzle.description,
         "priority": str(puzzle.priority),
@@ -432,6 +434,14 @@ def api_puzzle(request, puzzle_id):
 
     return JsonResponse(puzzle_dict)
 
+def resolve_hint(hint, puzzle, user, response):
+    hint.resolved = True
+    hint.response = response
+    hint.save()
+    zulip_send("b+status", "puzzles"+puzzle.zulip_stream_suffix(), puzzle.zulip_topic(),
+               "**Hint request resolved by %s!**\n*We asked:*\n>%s\n\n*Response:*\n>%s"
+               % (user.get_full_name(), hint.details, response))
+
 # API endpoint for updating a puzzle's priority, status, description,
 # or tags
 @login_required
@@ -464,15 +474,25 @@ def api_update_puzzle (request, puzzle_id):
                    #           "**%s requested a hint:**\n>%s" % (q.user.get_full_name(),q.details))
                    q.save()
                 if key == "hint_resolution":
+                   # From the hint queue (/hints).
                    q = QueuedHint.objects.get(id=data["hint_resolution"]["id"])
-                   q.resolved = True
-                   q.response = data["hint_resolution"]["response"]
-                   q.save()
-                   zulip_send("b+status","puzzles"+puzzle.zulip_stream_suffix(), puzzle.zulip_topic(),
-                               "**Hint request resolved!**\n*We asked:*\n>%s\n\n*...and they replied:*\n>%s"%(q.details, q.response))
+                   resolve_hint(q, puzzle, request.user, data["hint_resolution"]["response"])
+                if key == "hint_solver_resolution":
+                   # From the puzzle page: only when the puzzle's hunt allows it, and a response is required.
+                   if not (puzzle.hunt and puzzle.hunt.solvers_can_resolve_hints):
+                       return JsonResponse({'error': "Solvers can't resolve hint requests in this hunt."}, status=403)
+                   response = data["hint_solver_resolution"].get("response", "").strip()
+                   if not response:
+                       return JsonResponse({'error': "A response is required."}, status=400)
+                   q = get_object_or_404(QueuedHint, id=data["hint_solver_resolution"]["id"], puzzle=puzzle)
+                   if q.resolved:
+                       return JsonResponse({'error': "This hint request is already resolved."}, status=409)
+                   resolve_hint(q, puzzle, request.user, response)
 
             puzzle.save()
             return JsonResponse(build_puzzle_dict(request.user, puzzle_id))
+        except Http404:
+            return JsonResponse({'error': "Hint request not found on this puzzle."}, status=404)
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
 
@@ -675,10 +695,21 @@ def hint_queue(request):
         h.effort = summary[h.puzzle_id]['effort']
         h.recent_solvers = solvers.get(h.puzzle_id, [])
     return render(request, 'puzzles/hint-queue.html', context=base_context({
+                'settings_hunt': hunt or Hunt.current(),
                 'queued_hints': open_hints,
                 'resolved_hints': [h for h in hints if h.resolved],
                 'refresh': 5
                 }))
+
+# Per-hunt hint settings, toggled from the hint queue page.
+@login_required
+@require_POST
+def hint_settings(request, hunt_id):
+    hunt = get_object_or_404(Hunt, id=hunt_id)
+    data = json.loads(request.body)
+    hunt.solvers_can_resolve_hints = bool(data["solvers_can_resolve_hints"])
+    hunt.save(update_fields=['solvers_can_resolve_hints'])
+    return JsonResponse({"solvers_can_resolve_hints": hunt.solvers_can_resolve_hints})
 
 @login_required
 def hint_resolve(request,id):

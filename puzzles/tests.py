@@ -416,3 +416,87 @@ class GetLastRevsTests(IsolatedTestCase):
         self.assertEqual(len(batches), 2)  # 3 puzzles, batches of 2
         self.assertEqual([r['puzzle'] for r in result], [puzzles[0], puzzles[2], puzzles[1]])  # untouched last
         self.assertIsNone(result[2]['rev'])
+
+
+import json as _json
+
+from puzzles import views as _views
+
+
+class SolverHintResolutionTests(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.hunt = Hunt.objects.create(name='2027', is_current=True)
+        self.puzzle = self.make_puzzle(hunt=self.hunt)
+        self.hint = QueuedHint.objects.create(puzzle=self.puzzle, user=self.user, details='stuck on step 2')
+        self.client.force_login(self.user)
+
+    def post(self, url, payload):
+        return self.client.post(url, _json.dumps(payload), content_type='application/json')
+
+    def solver_resolve(self, response='used the index', hint=None, puzzle=None):
+        return self.post('/api_update_puzzle/%d' % (puzzle or self.puzzle).id,
+                         {'hint_solver_resolution': {'id': (hint or self.hint).id, 'response': response}})
+
+    def test_puzzle_data_reports_setting_and_hint_ids(self):
+        p = self.client.get('/api_puzzle/%d' % self.puzzle.id).json()['puzzle']
+        self.assertFalse(p['solvers_can_resolve_hints'])
+        self.assertEqual(p['hints'][0]['id'], self.hint.id)
+        self.hunt.solvers_can_resolve_hints = True
+        self.hunt.save()
+        p = self.client.get('/api_puzzle/%d' % self.puzzle.id).json()['puzzle']
+        self.assertTrue(p['solvers_can_resolve_hints'])
+
+    def test_puzzle_without_hunt_cannot_resolve(self):
+        loose = self.make_puzzle(hunt=None)
+        self.assertFalse(self.client.get('/api_puzzle/%d' % loose.id).json()['puzzle']['solvers_can_resolve_hints'])
+
+    def test_solver_resolution_rejected_when_disabled(self):
+        self.assertEqual(self.solver_resolve().status_code, 403)
+        self.hint.refresh_from_db()
+        self.assertFalse(self.hint.resolved)
+
+    def test_solver_resolution_when_enabled(self):
+        self.hunt.solvers_can_resolve_hints = True
+        self.hunt.save()
+        r = self.solver_resolve('  used the index  ')
+        self.assertEqual(r.status_code, 200)
+        self.hint.refresh_from_db()
+        self.assertTrue(self.hint.resolved)
+        self.assertEqual(self.hint.response, 'used the index')
+        self.assertTrue(r.json()['puzzle']['hints'][0]['resolved'])
+        message = _views.zulip_send.call_args.args[3]
+        self.assertIn('resolved by Sol Ver', message)
+        self.assertIn('used the index', message)
+
+    def test_solver_resolution_requires_response(self):
+        self.hunt.solvers_can_resolve_hints = True
+        self.hunt.save()
+        self.assertEqual(self.solver_resolve('   ').status_code, 400)
+        self.hint.refresh_from_db()
+        self.assertFalse(self.hint.resolved)
+
+    def test_solver_resolution_rejects_already_resolved_and_other_puzzles(self):
+        self.hunt.solvers_can_resolve_hints = True
+        self.hunt.save()
+        other = self.make_puzzle(hunt=self.hunt)
+        self.assertEqual(self.solver_resolve(puzzle=other).status_code, 404)
+        self.assertEqual(self.solver_resolve().status_code, 200)
+        self.assertEqual(self.solver_resolve('again').status_code, 409)
+        self.hint.refresh_from_db()
+        self.assertEqual(self.hint.response, 'used the index')
+
+    def test_queue_resolution_names_resolver(self):
+        r = self.post('/api_update_puzzle/%d' % self.puzzle.id,
+                      {'hint_resolution': {'id': self.hint.id, 'response': 'look at the title'}})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('resolved by Sol Ver', _views.zulip_send.call_args.args[3])
+
+    def test_hint_settings_toggle(self):
+        page = self.client.get('/hints/')
+        self.assertContains(page, 'Allow solvers to resolve hint requests on puzzle pages')
+        r = self.post('/hints/settings/%d/' % self.hunt.id, {'solvers_can_resolve_hints': True})
+        self.assertEqual(r.json(), {'solvers_can_resolve_hints': True})
+        self.hunt.refresh_from_db()
+        self.assertTrue(self.hunt.solvers_can_resolve_hints)
+        self.assertEqual(self.client.get('/hints/settings/%d/' % self.hunt.id).status_code, 405)

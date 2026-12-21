@@ -101,6 +101,10 @@ class Hunt(OrderedModel):
     url = models.URLField(blank=True, help_text="Hunt website, for reference.")
     is_current = models.BooleanField(default=False,
                                      help_text="The hunt being solved right now. At most one hunt can be current.")
+    solvers_can_resolve_hints = models.BooleanField(
+        default=False,
+        help_text="Allow solvers to respond to and resolve hint requests from puzzle pages, "
+                  "not just from the hint queue.")
 
     class Meta(OrderedModel.Meta):
         constraints = [

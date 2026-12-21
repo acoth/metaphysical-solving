@@ -46,6 +46,61 @@
 <div class="hints-page">
   <div class="hints-page-header"><i class="ti ti-help-octagon" style="margin-right: 5px;""></i> The Hinterlands</div>
   <div class="hints-page-byline">Welcome, Hint Directrix {{ user.first_name }}. We've been expecting you.</div>
+  {% if settings_hunt %}
+  <div class="hints-section-header" id="hints-settings-title"><i class="ti ti-settings"></i> Settings <span class="hints-settings-hunt">for {{ settings_hunt.name }}</span></div>
+  <section class="hints-settings" aria-labelledby="hints-settings-title">
+    <div class="hints-setting">
+      <input type="checkbox" id="solvers-can-resolve-hints"
+             {% if settings_hunt.solvers_can_resolve_hints %}checked{% endif %}
+             aria-describedby="solvers-can-resolve-hints-help"
+             onchange="saveSolversCanResolve(this)">
+      <div class="hints-setting-text">
+        <label for="solvers-can-resolve-hints">Allow solvers to resolve hint requests on puzzle pages</label>
+        <div class="hints-setting-help" id="solvers-can-resolve-hints-help">Solvers can add a response and mark a hint resolved from the puzzle's hint dialog.</div>
+      </div>
+      <span class="save-status" id="solvers-can-resolve-hints-status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+  <script>
+    let saveStatusTimer;
+    function showSaveStatus(el, state) {
+      const labels = {
+        saving: '<i class="ti ti-loader-2"></i> Saving',
+        saved: '<i class="ti ti-check"></i> Saved',
+        error: '<i class="ti ti-alert-circle"></i> Couldn\'t save. Try again.',
+      };
+      clearTimeout(saveStatusTimer);
+      el.className = `save-status visible ${state}`;
+      el.innerHTML = labels[state];
+      if (state === 'saved') {
+        saveStatusTimer = setTimeout(() => el.classList.remove('visible'), 2000);
+      }
+    }
+
+    async function saveSolversCanResolve(checkbox) {
+      const status = document.getElementById('solvers-can-resolve-hints-status');
+      checkbox.disabled = true;
+      showSaveStatus(status, 'saving');
+      try {
+        const response = await fetch('{% url "puzzles.views.hint_settings" settings_hunt.id %}', {
+          method: 'POST',
+          headers: {'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json'},
+          body: JSON.stringify({solvers_can_resolve_hints: checkbox.checked}),
+        });
+        if (!response.ok) throw new Error(response.status);
+        const data = await response.json();
+        checkbox.checked = data.solvers_can_resolve_hints;
+        showSaveStatus(status, 'saved');
+      } catch (error) {
+        console.error('Error saving hint setting:', error);
+        checkbox.checked = !checkbox.checked;
+        showSaveStatus(status, 'error');
+      } finally {
+        checkbox.disabled = false;
+      }
+    }
+  </script>
+  {% endif %}
   {% if queued_hints %}
   <div class="hints-section-header"><i class="ti ti-progress"></i> Unresolved Hint Requests</div>
   <div class="hint-requests">
