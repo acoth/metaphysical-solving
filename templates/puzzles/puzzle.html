@@ -235,7 +235,56 @@
         });
   }
 
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text ?? '';
+    return div.innerHTML;
+  }
+
+  function hintResolveForm(hint) {
+    return `
+      <div class="hint-resolve">
+        <textarea id="hint-resolve-input-${hint.id}" class="hint-resolve-input puzzle-description-input" placeholder="Add a response (required): what got you unstuck, or the answer from HQ."></textarea>
+        <button id="hint-resolve-button-${hint.id}" class="dialog-button green" onClick="resolveHint(${hint.id})">Add response and mark as resolved</button>
+        <span class="hint-resolve-error" id="hint-resolve-error-${hint.id}"></span>
+      </div>`;
+  }
+
+  async function resolveHint(hintId) {
+    const input = document.getElementById(`hint-resolve-input-${hintId}`);
+    const button = document.getElementById(`hint-resolve-button-${hintId}`);
+    const error = document.getElementById(`hint-resolve-error-${hintId}`);
+    const responseText = input.value.trim();
+    if (!responseText) {
+      error.textContent = "Please add a response first.";
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    error.textContent = "";
+    try {
+      const response = await fetch("{% url 'puzzles.views.api_update_puzzle' id %}", {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': '{{ csrf_token }}',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({hint_solver_resolution: {id: hintId, response: responseText}}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || response.status);
+      puzzle_data = data;
+      renderPuzzleInfoBar(data);
+      showHints();
+    } catch (err) {
+      console.error('Error resolving hint:', err);
+      button.disabled = false;
+      error.textContent = `Couldn't resolve: ${err.message}`;
+    }
+  }
+
   function showHints() {
+    const canResolve = puzzle_data.puzzle.solvers_can_resolve_hints;
     let html  = `
       ${puzzle_data.puzzle.hints && puzzle_data.puzzle.hints.length > 0 ? 
         `
@@ -247,16 +296,17 @@
              ${puzzle_data.puzzle.hints.map(hint => `
                 <div class="prior-hint">
                   <div class="byline">
-                    <span class="author"><img src="/profile_photo/${hint.user_id}">${hint.user}</span> | ${hint.submitted} | 
+                    <span class="author"><img src="/profile_photo/${hint.user_id}">${escapeHtml(hint.user)}</span> | ${hint.submitted} | 
                     ${hint.urgent ? `<i class="ti ti-flame"></i> urgent` : `<i class="ti ti-flame-off"></i> not urgent`} |
                     ${hint.resolved ? `<i class="ti ti-circle-check"></i> resolved` : `<i class="ti ti-circle-dashed"></i> not resolved`}             
                 </div>
                 <div class="hint-request">
-                  ${hint.details}
+                  ${escapeHtml(hint.details)}
                 </div>
                 ${hint.response ? `
-                  <div class="hint-response"><span class="response-header">Response: </span> ${hint.response}</div>
+                  <div class="hint-response"><span class="response-header">Response: </span> ${escapeHtml(hint.response)}</div>
                 `: ''}
+                ${canResolve && !hint.resolved ? hintResolveForm(hint) : ''}
                </div>`).join('')}
           </div>
         </div>
