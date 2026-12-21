@@ -95,6 +95,13 @@
             <div class="dropdown-content" id="round-content"></div>
           </div>
         </div>
+        <div class="filter-group">
+          <div class="filter-label">Tag</div>
+          <div class="dropdown" id="tags-dropdown">
+            <button class="dropdown-button">No tags selected</button>
+            <div class="dropdown-content" id="tag-content"></div>
+          </div>
+        </div>
 </div>
   {% endif %}
 </div>
@@ -108,8 +115,31 @@
     let dataMap = {
       statuses: [],
       priorities: [],
-      rounds: []
+      rounds: [],
+      tags: []
     };
+
+    // Tag filter entry for puzzles that have no tags.
+    const UNTAGGED = '(untagged)';
+
+    // Tags used by the puzzles in the current data, sorted, plus the untagged entry.
+    function tagsInUse(rounds) {
+      const tags = new Set();
+      rounds.forEach(r => (r.puzzles || []).forEach(p => (p.tags || []).forEach(t => tags.add(t))));
+      return [...[...tags].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'})), UNTAGGED];
+    }
+
+    // When the tag filter is narrowed, tags that appear later start hidden, so a "Show hintable"
+    // view doesn't widen whenever someone adds a new tag. Known tags are remembered per browser.
+    function hideNewTags(tags) {
+      const known = JSON.parse(localStorage.getItem('knownTags')) || [];
+      if (hide_items.tags.length > 0) {
+        tags.forEach(t => {
+          if (!known.includes(t) && !hide_items.tags.includes(t)) hide_items.tags.push(t);
+        });
+      }
+      localStorage.setItem('knownTags', JSON.stringify([...new Set([...known, ...tags])]));
+    }
 
     // Initialize round and puzzle data store
     let puzzleData = null;
@@ -190,7 +220,8 @@
       hide_items = {
                     statuses: [],
                     priorities: [],
-                    rounds: []
+                    rounds: [],
+                    tags: []
                 };
       view_items.descriptions = true;
       view_items.tags = true;
@@ -372,6 +403,8 @@
         if (oldRounds !== newRounds) {
           dataMap["rounds"] = newRounds;
         }
+        const newTags = tagsInUse(rounds);
+        dataMap["tags"] = newTags;
 
         if (dropdownIsOpen) {
           return;
@@ -388,6 +421,7 @@
                     rounds: []
                 }
             }
+            hide_items.tags = hide_items.tags || [];  // selections saved before the tag filter existed
             hide_items.rounds.forEach((item) => {
               if (!dataMap["rounds"].includes(item)) {
                 hide_items.rounds = [];
@@ -405,6 +439,8 @@
         if (oldRounds !== newRounds) {
           createDropdownItems(dataMap["rounds"], 'round-content', 'rounds');
         }
+        hideNewTags(newTags);
+        createDropdownItems(dataMap["tags"], 'tag-content', 'tags');
 
         // Update all dropdown buttons
         Object.keys(dataMap).forEach(type => {
@@ -568,10 +604,17 @@
     }
     const pctOf = st => st.total ? Math.round(100 * st.solved / st.total) : 0;
 
+    // A puzzle passes the tag filter if any of its tags is shown (or, with no tags, if "(untagged)" is).
+    function tagsAreVisible(puzzle) {
+        const tags = puzzle.tags && puzzle.tags.length ? puzzle.tags : [UNTAGGED];
+        return tags.some(t => !hide_items.tags.includes(t));
+    }
+
     function puzzleIsVisible(puzzle) {
         return (((puzzle.status && !hide_items.statuses.includes(puzzle.status)) ||
                  (puzzle.answer && !hide_items.statuses.includes(SOLVED_STATUS))) &&
-                (puzzle.priority && !hide_items.priorities.includes(puzzle.priority)));
+                (puzzle.priority && !hide_items.priorities.includes(puzzle.priority)) &&
+                tagsAreVisible(puzzle));
     }
     // A round's own puzzles that pass the filters (the round filter hides only that round's own puzzles).
     function ownVisiblePuzzles(round) {
@@ -772,7 +815,8 @@
         const quick = renderQuickFilters();
         // The "Filtered View" banner is for custom filters; a quick-filter preset is already shown by its button.
         const filteredView = Object.keys(hide_items).some(k => hide_items[k].length !== 0);
-        const presetOnly = quick && hide_items.priorities.length === 0 && hide_items.rounds.length === 0;
+        const presetOnly = quick && hide_items.priorities.length === 0 && hide_items.rounds.length === 0
+                           && hide_items.tags.length === 0;
         document.querySelector('.filtered-view-announcement').classList.toggle('hidden', !filteredView || presetOnly);
 
         const seen = new Set();
