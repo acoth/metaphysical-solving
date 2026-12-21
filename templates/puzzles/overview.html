@@ -473,6 +473,7 @@
       }
       saveToLocalStorage();
       applyViewFilters();
+      if (puzzleData) updateFilter();
     }
 
     function applyViewFilters() {
@@ -698,30 +699,34 @@
       </div>`;
     }
 
-    // Rows for a round's visible contents: own puzzles first, then sub-rounds. '' if nothing is visible.
-    function roundItems(round, depth, seen) {
+    // Rows for a round's visible contents: own puzzles first, then sub-rounds. [] if nothing is visible.
+    // Each row is {html, head, sub}: head marks a sub-round header, sub names the innermost sub-round
+    // the row sits in (null at the top level), so a continued part of a split round can say where it resumes.
+    function roundItems(round, depth, seen, sub) {
       const key = String(round.id);
-      let html = ownVisiblePuzzles(round).map(p => puzzleRow(p, key, depth)).join('');
-      (OV.children.get(key) || []).forEach(child => { html += subRound(child, depth + 1, seen); });
-      return html;
+      const rows = ownVisiblePuzzles(round).map(p => ({html: puzzleRow(p, key, depth), head: false, sub}));
+      (OV.children.get(key) || []).forEach(child => rows.push(...subRound(child, depth + 1, seen, sub)));
+      return rows;
     }
-    function subRound(round, depth, seen) {
+    function subRound(round, depth, seen, sub) {
       const key = String(round.id);
-      if (seen.has(key)) return '';
+      if (seen.has(key)) return [];
       seen.add(key);
-      const items = roundItems(round, depth, seen);
-      if (!items) return '';
+      const items = roundItems(round, depth, seen, round.round);
+      if (!items.length) return [];
       const st = roundStats(key);
-      return `<div class="ov-row ov-head" id="round-block-${key}">
+      const head = `<div class="ov-row ov-head" id="round-block-${key}">
           <div class="ov-state" title="Solved puzzles in this round and its sub-rounds"><span>${st.solved}/${st.total}</span><span class="ov-minibar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></span></div>
           <div class="ov-main">${guides(depth - 1)}${toggleButton(key, `<span><span class="ov-rname">${esc(round.round)}</span>${round.description ? `<span class="ov-rdesc">${esc(round.description)}</span>` : ''}</span>`)}</div>
-        </div>` + (isCollapsed(key) ? '' : items);
+        </div>`;
+      return [{html: head, head: true, sub}, ...(isCollapsed(key) ? [] : items)];
     }
+    // A top-level round as {key, name, root, rows}: its header card and its visible rows. null if nothing is visible.
     function topRound(round, seen) {
       const key = String(round.id);
       seen.add(key);
-      const items = roundItems(round, 0, seen);
-      if (!items) return '';
+      const items = roundItems(round, 0, seen, null);
+      if (!items.length) return null;
       const st = roundStats(key);
       const help = st.ps.filter(needsHelp).length;
       const prog = st.ps.filter(p => ['active', 'got'].includes(kindOf(p))).length;
@@ -730,15 +735,112 @@
       const ext = round.url
         ? `<a class="ov-ext ov-rootext" href="/round/linkout/${round.id}/" target="_blank" title="Open the round page" aria-label="Open the round page" onClick="markRoundOpened(${round.id})"><i class="ti ti-external-link"></i></a>` : '';
       const dot = round.url && round.unopened ? '<span class="ov-rdot" title="You haven\'t opened this round\'s page yet"></span>' : '';
-      return `<section class="ov-panel" id="round-block-${key}">
-        <div class="ov-root">
+      const root = `<div class="ov-root">
           <div class="ov-roottitle">${toggleButton(key, `<span><span class="ov-rootname">${dot}${esc(round.round)}</span>${round.description ? `<span class="ov-rootdesc">${esc(round.description)}</span>` : ''}</span>`)}${ext}</div>
           <div class="ov-rootcount"><b>${st.solved}</b> of ${st.total} solved</div>
           <div class="ov-rootbar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></div>
           <div class="ov-summary">${help ? `<button onClick="applyQuickFilter('help')">${help} need${help === 1 ? 's' : ''} help</button>, ` : ''}${prog} in progress, ${idle} not started</div>
-        </div>
-        ${isCollapsed(key) ? '' : items}
-      </section>`;
+        </div>`;
+      return {key, name: round.round, root, rows: isCollapsed(key) ? [] : items};
+    }
+
+    // ---------- Column packing ----------
+    // Rounds fill the columns in reading order (down column 1, then column 2, ...). A round taller than a
+    // column is split, and each later part gets a "Name (continued)" header that isn't collapsible.
+    // Row heights are measured at the real column width, then the column height is searched for the
+    // smallest value that fits everything into the available columns.
+
+    const MIN_PART_ROWS = 4;  // never leave fewer rows than this in a part of a split round
+
+    // First part of a round (or the whole round): the normal card with its header.
+    function panelHtml(panel, start, end, extra = '') {
+      return `<section class="ov-panel" id="round-block-${panel.key}"${extra}>${panel.root}${
+        panel.rows.slice(start, end).map(r => r.html).join('')}</section>`;
+    }
+    // A later part of a split round. Names the sub-round when the part resumes in the middle of one.
+    function contHead(panel, sub) {
+      return `<div class="ov-cont-head"><span class="ov-cont-name">${esc(panel.name)}</span> <span class="ov-cont-note">(continued)</span>${
+        sub ? `<span class="ov-cont-sub">${esc(sub)}</span>` : ''}</div>`;
+    }
+    function contHtml(panel, start, end) {
+      const first = panel.rows[start];
+      const sub = first && !first.head ? first.sub : null;
+      return `<section class="ov-panel ov-cont" aria-label="${esc(panel.name)} (continued)">${contHead(panel, sub)}${
+        panel.rows.slice(start, end).map(r => r.html).join('')}</section>`;
+    }
+
+    // Lays out the panels at column height H. Returns the columns as lists of parts {p, start, end, first}.
+    function packColumns(sizes, H, gap) {
+      const cols = [[]];
+      let used = 0;
+      const newCol = () => { cols.push([]); used = 0; };
+      const put = (part, h) => { cols[cols.length - 1].push(part); used += h + gap; };
+      sizes.forEach((sz, p) => {
+        const n = sz.rows.length;
+        const total = sz.root + sz.rows.reduce((a, b) => a + b, 0);
+        if (used > 0 && used + total > H && total <= H) newCol();  // fits in a column: move, don't split
+        if (used + total <= H) { put({p, start: 0, end: n, first: true}, total); return; }
+        // Taller than a column: fill this column, then continue in the next ones.
+        let i = 0, first = true;
+        while (i < n) {
+          const headH = first ? sz.root : sz.cont;
+          let j = i, h = headH;
+          while (j < n && h + sz.rows[j] <= H - used) { h += sz.rows[j]; j++; }
+          if (j < n) {
+            j = Math.min(j, n - MIN_PART_ROWS);              // leave enough rows for the next part
+            while (j > i && sz.heads[j - 1]) j--;             // don't end a part on a sub-round header
+            if (j - i < MIN_PART_ROWS && used > 0) { newCol(); continue; }  // too little room here
+            if (j <= i) j = Math.min(n, i + Math.max(1, MIN_PART_ROWS));  // tiny columns: still make progress
+          }
+          h = headH + sz.rows.slice(i, j).reduce((a, b) => a + b, 0);
+          put({p, start: i, end: j, first}, h);
+          first = false;
+          i = j;
+          if (i < n) newCol();
+        }
+      });
+      return cols.filter(c => c.length);
+    }
+
+    function layoutColumns(container, panels) {
+      // As many columns as fit at --ov-col-min wide (CSS can cap the count with --ov-cols-max, e.g. 1 on phones).
+      const cs = getComputedStyle(container);
+      const minWidth = parseFloat(cs.getPropertyValue('--ov-col-min')) || 420;
+      const colGap = parseFloat(cs.columnGap) || 0;
+      const maxCols = parseInt(cs.getPropertyValue('--ov-cols-max')) || Infinity;
+      const n = Math.max(1, Math.min(maxCols, Math.floor((container.clientWidth + colGap) / (minWidth + colGap))));
+      const emptyCols = '<div class="ov-col"></div>'.repeat(n - 1);
+      if (n === 1 || panels.length === 0) {
+        container.innerHTML = `<div class="ov-col">${panels.map(pl => panelHtml(pl, 0, pl.rows.length)).join('')}</div>${emptyCols}`;
+        return;
+      }
+      // Measure: every round in full, plus a sample continued header, in the first column at its real width.
+      container.innerHTML = `<div class="ov-col">${panels.map((pl, i) =>
+        panelHtml(pl, 0, pl.rows.length, ` data-measure="${i}"`) +
+        `<section class="ov-panel ov-cont" data-measure-cont="${i}">${contHead(pl, 'x')}</section>`).join('')}</div>${emptyCols}`;
+      const height = el => el.getBoundingClientRect().height;
+      const sections = container.querySelectorAll('[data-measure]');
+      const conts = container.querySelectorAll('[data-measure-cont]');
+      const gap = parseFloat(getComputedStyle(sections[0]).marginBottom) || 0;
+      const sizes = panels.map((pl, i) => ({
+        root: height(sections[i].querySelector(':scope > .ov-root')),
+        rows: [...sections[i].querySelectorAll(':scope > .ov-row')].map(height),
+        heads: pl.rows.map(r => r.head),
+        cont: height(conts[i]),
+      }));
+
+      // Smallest column height that fits into n columns (binary search; everything fits at the total height).
+      const total = sizes.reduce((a, sz) => a + sz.root + sz.rows.reduce((x, y) => x + y, 0) + gap, 0);
+      let lo = total / n, hi = total, best = packColumns(sizes, hi, gap);
+      for (let k = 0; k < 24 && hi - lo > 1; k++) {
+        const mid = (lo + hi) / 2;
+        const cols = packColumns(sizes, mid, gap);
+        if (cols.length <= n) { hi = mid; best = cols; } else { lo = mid; }
+      }
+      const colsHtml = best.map(parts => `<div class="ov-col">${parts.map(({p, start, end, first}) =>
+        first ? panelHtml(panels[p], start, end) : contHtml(panels[p], start, end)).join('')}</div>`);
+      while (colsHtml.length < n) colsHtml.push('<div class="ov-col"></div>');
+      container.innerHTML = colsHtml.join('');
     }
 
     // The link-out records the visit server-side; drop the dot now rather than at the next refresh.
@@ -793,6 +895,17 @@
       container.addEventListener('focusin', onPoint);
       container.addEventListener('mouseleave', () => setHighlight(null));
       container.addEventListener('focusout', e => { if (!container.contains(e.relatedTarget)) setHighlight(null); });
+
+      // Row heights depend on the column width and the font, so lay the columns out again when either changes.
+      let lastWidth = null, resizeTimer = null;
+      new ResizeObserver(entries => {
+        const width = Math.round(entries[0].contentRect.width);
+        if (lastWidth === null || width === lastWidth) { lastWidth = width; return; }
+        lastWidth = width;
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (puzzleData) renderDashboard(puzzleData); }, 150);
+      }).observe(container);
+      document.fonts?.ready.then(() => { if (puzzleData) renderDashboard(puzzleData); });
     })();
 
     function renderQuickFilters() {
@@ -820,14 +933,15 @@
         document.querySelector('.filtered-view-announcement').classList.toggle('hidden', !filteredView || presetOnly);
 
         const seen = new Set();
-        let html = OV.roots.map(r => topRound(r, seen)).join('');
-        if (!html) {
+        const panels = OV.roots.map(r => topRound(r, seen)).filter(Boolean);
+        if (!panels.length) {
           const msg = quick === 'help' ? 'Nothing needs help right now.'
                     : quick === 'open' ? 'Every puzzle is solved or abandoned.'
                     : 'No puzzles match the current filters.';
-          html = `<p class="ov-empty">${msg}</p>`;
+          container.innerHTML = `<p class="ov-empty">${msg}</p>`;
+        } else {
+          layoutColumns(container, panels);
         }
-        container.innerHTML = html;
         document.getElementById('last-updated-text').textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
     }
 

@@ -976,19 +976,11 @@ select {
 }
 
 .rounds-container {
-    column-count: 3;
     margin: 20px;
-}
-
-@media (max-width: 1200px) {
-    .rounds-container {
-        column-count: 2;
-    }
 }
 
 @media (max-width: 950px) {
     .rounds-container {
-        column-count: 1;
         margin: 10px;
     }
 
@@ -1051,10 +1043,39 @@ body.page-puzzle *:not(.ti),
     --s-solved: #2d8a3a;
 }
 
+/* Columns of round cards, laid out by the overview script: as many as fit at --ov-col-min wide,
+   capped by --ov-cols-max when set. */
 .rounds-container {
-    column-count: 3;
-    column-gap: 16px;
+    --ov-col-min: 420px;  /* stay clear of the cards' compact layout below 400px (see @container ovpanel) */
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
     margin: 12px 20px 20px;
+}
+.ov-col {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A later part of a round split across columns: a slim header, not collapsible */
+.ov-cont-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+    padding: 10px 16px 9px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.ov-cont-note {
+    font-weight: 400;
+    color: var(--ov-ink-3);
+}
+.ov-cont-sub {
+    flex-basis: 100%;
+    font-size: .8125rem;
+    font-weight: 600;
+    color: var(--ov-accent);
 }
 
 /* Quick filters: presets over the Status filter in the filter popup. */
@@ -1097,13 +1118,11 @@ body.page-puzzle *:not(.ti),
     background: var(--ov-surface);
     border-radius: 12px;
     box-shadow: 0 0 0 1px var(--ov-rule-2);
-    column-span: all;
 }
 
 /* One card per top-level round */
 .ov-panel {
     container: ovpanel / inline-size;
-    break-inside: avoid;
     margin-bottom: 16px;
     background: var(--ov-surface);
     border-radius: 12px;
@@ -1518,12 +1537,8 @@ body.page-puzzle *:not(.ti),
     .ov-chev, .ov-ext { transition: none; }
 }
 
-@media (max-width: 1200px) {
-    .rounds-container { column-count: 2; }
-}
-
 @media (max-width: 950px) {
-    .rounds-container { column-count: 1; margin: 10px; }
+    .rounds-container { --ov-cols-max: 1; margin: 10px; }
     .ov-quick { margin: 12px 10px 0; }
 }
 
