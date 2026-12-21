@@ -384,9 +384,14 @@ select {
 .sidebar {
     position: fixed;
     top: 0px;
+    /* Pin to the bottom of the visible screen rather than using 100vh, which on iOS Safari
+       (and other mobile browsers) is taller than the area above the browser toolbar. */
+    bottom: 0px;
     left: -300px;
     width: 300px;
-    height: calc(100vh);
+    box-sizing: border-box;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overscroll-behavior: contain;
     background: #fff;
     border-right: 1px solid #e1e4e8;
     transition: left 0.3s ease;
