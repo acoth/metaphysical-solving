@@ -520,7 +520,8 @@
     const SOLVED_STATUS = 'solved!';
     const kindOf = p => p.answer ? 'solved' : (STATUS_KIND[p.status] || 'idle');
     const needsHelp = p => HELP_KINDS.has(kindOf(p));
-    const isOpen = p => !['solved', 'dead'].includes(kindOf(p));
+    const NOT_A_PUZZLE = 'not a puzzle';
+    const isOpen = p => !['solved', 'dead'].includes(kindOf(p)) && p.status !== NOT_A_PUZZLE;
 
     const ICONS = {
       idle:   '<circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -542,7 +543,7 @@
     // Quick filters are presets over the Status filter (hide_items.statuses).
     const QUICK_FILTERS = {
       all:  () => [],
-      open: () => dataMap.statuses.filter(s => s === SOLVED_STATUS || STATUS_KIND[s] === 'dead'),
+      open: () => dataMap.statuses.filter(s => s === SOLVED_STATUS || s === NOT_A_PUZZLE || STATUS_KIND[s] === 'dead'),
       help: () => dataMap.statuses.filter(s => s === SOLVED_STATUS || !HELP_KINDS.has(STATUS_KIND[s] || 'idle')),
     };
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
@@ -599,9 +600,12 @@
       (OV.children.get(key) || []).forEach(c => subtreePuzzles(String(c.id), seen, out));
       return out;
     }
+    // "Not a puzzle" entries don't count towards a round's solved fraction (unless one somehow has an answer).
+    const countsTowardsProgress = p => p.answer || p.status !== NOT_A_PUZZLE;
     function roundStats(key) {
       const ps = [...subtreePuzzles(key).values()];
-      return {ps, total: ps.length, solved: ps.filter(p => p.answer).length};
+      const counted = ps.filter(countsTowardsProgress);
+      return {ps, total: counted.length, solved: counted.filter(p => p.answer).length};
     }
     const pctOf = st => st.total ? Math.round(100 * st.solved / st.total) : 0;
 
@@ -716,7 +720,7 @@
       if (!items.length) return [];
       const st = roundStats(key);
       const head = `<div class="ov-row ov-head" id="round-block-${key}">
-          <div class="ov-state" title="Solved puzzles in this round and its sub-rounds"><span>${st.solved}/${st.total}</span><span class="ov-minibar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></span></div>
+          ${st.total ? `<div class="ov-state" title="Solved puzzles in this round and its sub-rounds"><span>${st.solved}/${st.total}</span><span class="ov-minibar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></span></div>` : '<div class="ov-state"></div>'}
           <div class="ov-main">${guides(depth - 1)}${toggleButton(key, `<span><span class="ov-rname">${esc(round.round)}</span>${round.description ? `<span class="ov-rdesc">${esc(round.description)}</span>` : ''}</span>`)}</div>
         </div>`;
       return [{html: head, head: true, sub}, ...(isCollapsed(key) ? [] : items)];
@@ -737,9 +741,9 @@
       const dot = round.url && round.unopened ? '<span class="ov-rdot" title="You haven\'t opened this round\'s page yet"></span>' : '';
       const root = `<div class="ov-root">
           <div class="ov-roottitle">${toggleButton(key, `<span><span class="ov-rootname">${dot}${esc(round.round)}</span>${round.description ? `<span class="ov-rootdesc">${esc(round.description)}</span>` : ''}</span>`)}${ext}</div>
-          <div class="ov-rootcount"><b>${st.solved}</b> of ${st.total} solved</div>
+          ${st.total ? `<div class="ov-rootcount"><b>${st.solved}</b> of ${st.total} solved</div>
           <div class="ov-rootbar" aria-hidden="true"><i style="width:${pctOf(st)}%"></i></div>
-          <div class="ov-summary">${help ? `<button onClick="applyQuickFilter('help')">${help} need${help === 1 ? 's' : ''} help</button>, ` : ''}${prog} in progress, ${idle} not started</div>
+          <div class="ov-summary">${help ? `<button onClick="applyQuickFilter('help')">${help} need${help === 1 ? 's' : ''} help</button>, ` : ''}${prog} in progress, ${idle} not started</div>` : ''}
         </div>`;
       return {key, name: round.round, root, rows: isCollapsed(key) ? [] : items};
     }
