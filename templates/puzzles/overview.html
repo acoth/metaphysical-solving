@@ -521,7 +521,7 @@
     const kindOf = p => p.answer ? 'solved' : (STATUS_KIND[p.status] || 'idle');
     const needsHelp = p => HELP_KINDS.has(kindOf(p));
     const NOT_A_PUZZLE = 'not a puzzle';
-    const isOpen = p => !['solved', 'dead'].includes(kindOf(p)) && p.status !== NOT_A_PUZZLE;
+    const isOpen = p => !['solved'].includes(kindOf(p)) && p.status !== NOT_A_PUZZLE;
 
     const ICONS = {
       idle:   '<circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -543,7 +543,7 @@
     // Quick filters are presets over the Status filter (hide_items.statuses).
     const QUICK_FILTERS = {
       all:  () => [],
-      open: () => dataMap.statuses.filter(s => s === SOLVED_STATUS || s === NOT_A_PUZZLE || STATUS_KIND[s] === 'dead'),
+      open: () => dataMap.statuses.filter(s => s === SOLVED_STATUS  ),
       help: () => dataMap.statuses.filter(s => s === SOLVED_STATUS || !HELP_KINDS.has(STATUS_KIND[s] || 'idle')),
     };
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
