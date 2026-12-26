@@ -36,12 +36,21 @@ MANAGERS = ADMINS
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.postgresql_psycopg2',
+        'ENGINE': 'django.db.backends.postgresql',
         'NAME': 'puzzle_db',
         'USER': 'puzzle',
         'PASSWORD': 'plantsandbirdsandrocksandthings',
         'HOST': 'localhost',
         'PORT': '',
+        'CONN_MAX_AGE': 0,
+        'OPTIONS': {
+            "pool": {
+                "min_size": 1,
+                "max_size": 2,
+                "timeout": 10,
+                "max_lifetime": 3600,
+            },
+        },
     }
 }
 
