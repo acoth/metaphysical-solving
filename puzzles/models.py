@@ -69,6 +69,7 @@ class UserZulipStatus(models.Model):
         )
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=NONE)
     zulip_id = models.IntegerField(default=0)
+    active_checked = models.DateTimeField(blank=True, null=True)
 
 from puzzles.zulip import zulip_send, zulip_create_user
 

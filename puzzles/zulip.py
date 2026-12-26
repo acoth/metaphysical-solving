@@ -9,7 +9,8 @@ import secrets
 
 
 from django.conf import settings
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from django.utils import timezone as django_timezone
 
 def zulip_send(user, stream, subject, message):
     if not os.path.exists('configuration/zulip/b+logger.conf'):
@@ -54,15 +55,22 @@ def zulip_user_account_active(user):
     except AttributeError:
         print("assuming limbo is on!")
         pass
-    
+
+
     recent_enough = timedelta(days=5)
+    user_zulip_status = UserZulipStatus.objects.get(user=user)
+    if user_zulip_status.active_checked and (django_timezone.now() - user_zulip_status.active_checked) < recent_enough:
+        print("user_zulip_status.active_checked")
+        return True
     client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
     zid = get_user_zulip_id(user)
     if zid>0:
         result = client.get_user_presence(zid)
         try:
-            last_update = datetime.fromtimestamp(result["presence"]["aggregated"]["timestamp"])
-            return (datetime.now()-last_update) < recent_enough
+            last_update = datetime.fromtimestamp(result["presence"]["active_timestamp"], timezone.utc)
+            user_zulip_status.active_checked = last_update
+            user_zulip_status.save()
+            return (django_timezone.now()-last_update) < recent_enough
         except KeyError:
             return False
     return True
