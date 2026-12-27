@@ -6,6 +6,7 @@ import binascii
 import zulip
 import string
 import secrets
+import threading
 
 
 from django.conf import settings
@@ -49,6 +50,24 @@ def zulip_create_user(email, full_name, short_name):
         
     return result
 
+# A user counts as active if Zulip saw them within ACTIVE_WINDOW. Their last-seen time is stored in
+# UserZulipStatus.active_checked (and cached per process) and only re-fetched from Zulip once it's
+# missing or older than the window, so active users cost no Zulip call at all.
+ACTIVE_WINDOW = timedelta(days=5)
+# After Zulip says a user isn't active, don't ask again for this long (each page view would otherwise
+# make a Zulip API call); they see the "log in to Zulip" page meanwhile.
+INACTIVE_RECHECK_SECONDS = 30
+
+_presence_clients = threading.local()
+
+def _presence_client():
+    # zulip.Client() makes an HTTPS request (get_server_settings) when constructed, so build one per
+    # thread and reuse it. One per thread, not per process, because it wraps a requests.Session.
+    client = getattr(_presence_clients, 'client', None)
+    if client is None:
+        client = _presence_clients.client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
+    return client
+
 def zulip_user_account_active(user):
     try:
         if settings.LIMBO_DISABLED:
@@ -57,25 +76,44 @@ def zulip_user_account_active(user):
         print("assuming limbo is on!")
         pass
 
-    recent_enough = timedelta(days=5)
-    last_active = cache.get_or_set(f"zulip_last_active{user}",
-                                   lambda: UserZulipStatus.objects.get(user=user).active_checked,
-                                   3600)
+    now = django_timezone.now()
+    active_key = f"zulip_last_active{user.pk}"
+    last_active = cache.get(active_key)
     if last_active is None:
-        client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
+        last_active = (UserZulipStatus.objects.filter(user=user)
+                       .values_list('active_checked', flat=True).first())
+        if last_active is not None:
+            cache.set(active_key, last_active, 3600)
+    if last_active is not None and now - last_active < ACTIVE_WINDOW:
+        return True
+
+    # Missing or stale: ask Zulip, unless we asked very recently.
+    recheck_key = f"zulip_inactive_checked{user.pk}"
+    if cache.get(recheck_key):
+        return False
+    try:
         zid = get_user_zulip_id(user)
-        if zid==0:
+    except UserZulipStatus.DoesNotExist:
+        return True  # never set up with Zulip; nothing to check against (as for zulip_id 0)
+    if zid == 0:
+        return True
+    try:
+        result = _presence_client().get_user_presence(zid)
+    except Exception as e:
+        # Zulip unreachable: let people in rather than lock everyone out.
+        print("zulip presence check failed:", e)
+        return True
+    try:
+        fetched = datetime.fromtimestamp(result["presence"]["active_timestamp"], timezone.utc)
+    except (KeyError, TypeError):
+        fetched = None
+    if fetched is not None:
+        UserZulipStatus.objects.filter(user=user).update(active_checked=fetched)
+        cache.set(active_key, fetched, 3600)
+        if now - fetched < ACTIVE_WINDOW:
             return True
-        result = client.get_user_presence(zid)
-        try:
-            last_active = datetime.fromtimestamp(result["presence"]["active_timestamp"], timezone.utc)
-        except KeyError:
-            return False
-        uzs = UserZulipStatus.objects.get(user=user)
-        uzs.active_checked = last_active
-        uzs.save()
-        cache.set(f"zulip_last_active{user}", last_active, 3600)
-    return (django_timezone.now() - last_active) < recent_enough
+    cache.set(recheck_key, True, INACTIVE_RECHECK_SECONDS)
+    return False
 
 from puzzles.models import UserZulipStatus
 
