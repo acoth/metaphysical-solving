@@ -40,7 +40,9 @@ DATABASES = {
         'NAME': 'puzzle_db',
         'USER': 'puzzle',
         'PASSWORD': 'plantsandbirdsandrocksandthings',
-        'HOST': 'localhost',
+        # Unix socket rather than TCP to localhost: less per-query overhead. Named explicitly because
+        # psycopg-binary bundles its own libpq, whose default socket directory may differ.
+        'HOST': '/var/run/postgresql',
         'PORT': '',
         'CONN_MAX_AGE': 0,
         'OPTIONS': {
