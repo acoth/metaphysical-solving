@@ -44,8 +44,11 @@ DATABASES = {
         'PORT': '',
         'CONN_MAX_AGE': 0,
         'OPTIONS': {
+            # One connection per gunicorn thread (gthread --threads 2 in production), opened up
+            # front: with fewer, threads queue in ConnectionPool.getconn() (seen as ~20% of request
+            # time in py-spy). Raise both if --threads goes up.
             "pool": {
-                "min_size": 1,
+                "min_size": 2,
                 "max_size": 2,
                 "timeout": 10,
                 "max_lifetime": 3600,
