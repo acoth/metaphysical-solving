@@ -221,22 +221,23 @@ def hunt_for_request(request):
 
 # Orders rounds depth-first (each parent immediately followed by its children), preserving `order`
 # among siblings. Rounds whose parent isn't in the list are treated as roots. Cycle-safe.
+# Takes dicts with 'id' and 'parent_round_id' keys (as from .values()).
 def rounds_depth_first(rounds):
-    by_id = {r.id: r for r in rounds}
+    by_id = {r['id']: r for r in rounds}
     children = defaultdict(list)
     roots = []
     for r in rounds:
-        if r.parent_round_id in by_id:
-            children[r.parent_round_id].append(r)
+        if r['parent_round_id'] in by_id:
+            children[r['parent_round_id']].append(r)
         else:
             roots.append(r)
     ordered, seen = [], set()
     def visit(r):
-        if r.id in seen:
+        if r['id'] in seen:
             return
-        seen.add(r.id)
+        seen.add(r['id'])
         ordered.append(r)
-        for child in children[r.id]:
+        for child in children[r['id']]:
             visit(child)
     for r in roots:
         visit(r)
@@ -247,6 +248,8 @@ def rounds_depth_first(rounds):
 # API endpoint for getting full overview data.
 # Runs a fixed number of queries regardless of how many rounds/puzzles there are (see
 # docs/dev-notes/plan.md section 3, and BatchedViewsTests.test_query_counts_are_constant).
+# Everything is read with values()/values_list(): building ~500 model instances per request
+# (plus a related manager per puzzle for tags) was most of this view's CPU time.
 @login_required
 def api_overview(request):
     try:
@@ -255,35 +258,34 @@ def api_overview(request):
         return JsonResponse({"error": "Unknown hunt"}, status=404)
 
     overview_dict = {}
-    overview_dict["default_priority"] = str(Config.objects.select_related('default_priority').get().default_priority)
+    overview_dict["default_priority"] = Config.objects.values_list('default_priority__text', flat=True).get()
     overview_dict["hunt"] = {"id": hunt.id, "name": hunt.name} if hunt else None
 
+    in_hunt = Q(hunt=hunt) | Q(hunt__isnull=True)
+
     # 1 query: rounds of this hunt, plus legacy rounds not assigned to any hunt.
-    rounds_qs = Round.objects.select_related('parent_round')
+    rounds_qs = Round.objects.all()
     if hunt is not None:
-        rounds_qs = rounds_qs.filter(Q(hunt=hunt) | Q(hunt__isnull=True))
-    rounds = rounds_depth_first(list(rounds_qs))
-    round_ids = [r.id for r in rounds]
+        rounds_qs = rounds_qs.filter(in_hunt)
+    rounds = rounds_depth_first(list(rounds_qs.values(
+        'id', 'name', 'description', 'url', 'parent_round_id', 'parent_round__name')))
+    round_ids = [r['id'] for r in rounds]
 
     # 1 query: round <-> puzzle membership, as bare id pairs.
     RoundLink = Puzzle.rounds.through
     links = list(RoundLink.objects.filter(round_id__in=round_ids).values_list('round_id', 'puzzle_id'))
 
-    # 2 queries: puzzles in those rounds or in no round at all, with status/priority joined and tags prefetched.
-#    puzzles = list(
-#        Puzzle.objects
-#        .filter(Q(Exists(RoundLink.objects.filter(puzzle=OuterRef('pk'), round_id__in=round_ids)))
-#                | ~Q(Exists(RoundLink.objects.filter(puzzle=OuterRef('pk')))))
-#        .select_related('status', 'priority')
-#        .prefetch_related('tags')
-#    )
+    # 1 query: puzzles of this hunt (or of no hunt), in Puzzle default ordering.
+    puzzles = list(Puzzle.objects.filter(in_hunt).values_list(
+        'id', 'title', 'url', 'answer', 'description', 'status__text', 'priority__text'))
 
-    puzzles = list(
-        Puzzle.objects
-        .filter(Q(hunt=hunt) | Q(hunt__isnull=True))
-        .select_related('status', 'priority')
-        .prefetch_related('tags')
-    )
+    # 1 query: tag names of those puzzles, in Tag default ordering (as puzzle.tags.all() gives them).
+    tags_by_puzzle = defaultdict(list)
+    for puzzle_id, tag_name in (Puzzle.tags.through.objects
+                                .filter(puzzle__in=Puzzle.objects.filter(in_hunt))
+                                .order_by('tag__order')
+                                .values_list('puzzle_id', 'tag__name')):
+        tags_by_puzzle[puzzle_id].append(tag_name)
 
     # 2 queries: per-puzzle activity, batched.
     solver_counts = recent_solver_counts()
@@ -292,26 +294,25 @@ def api_overview(request):
     linked_out_rounds = set(RoundLinkout.objects.filter(user=request.user, round_id__in=round_ids)
                             .values_list('round_id', flat=True))
 
-    def quick_puzzle_info(puzzle):
-        p_info = {
-            "title": puzzle.title,
-            "url": puzzle.url,
-            "id": puzzle.id,
-            "solver_count": solver_counts.get(puzzle.id, 0),
-            "unopened": puzzle.id not in linked_out,
-            "tags": puzzle.tag_list(),
-            "description": puzzle.description,
-            "priority": str(puzzle.priority),
-        }
-        if puzzle.answer:
-            p_info["answer"] = puzzle.answer
-        else:
-            p_info["status"] = str(puzzle.status)
-        return (p_info)
-
     # Build each puzzle's dict once, even if it appears in several rounds.
-    info_by_id = {puzzle.id: quick_puzzle_info(puzzle) for puzzle in puzzles}
-    position = {puzzle.id: i for i, puzzle in enumerate(puzzles)}  # Puzzle default ordering
+    info_by_id = {}
+    for puzzle_id, title, url, answer, description, status, priority in puzzles:
+        p_info = {
+            "title": title,
+            "url": url,
+            "id": puzzle_id,
+            "solver_count": solver_counts.get(puzzle_id, 0),
+            "unopened": puzzle_id not in linked_out,
+            "tags": tags_by_puzzle.get(puzzle_id, []),
+            "description": description,
+            "priority": str(priority),
+        }
+        if answer:
+            p_info["answer"] = answer
+        else:
+            p_info["status"] = str(status)
+        info_by_id[puzzle_id] = p_info
+    position = {row[0]: i for i, row in enumerate(puzzles)}  # Puzzle default ordering
     puzzle_ids_by_round = defaultdict(list)
     in_some_round = set()
     for round_id, puzzle_id in links:
@@ -322,21 +323,21 @@ def api_overview(request):
     rounds_output = []
     for round in rounds:
         round_dict = {}
-        round_dict["round"] = round.name
-        round_dict["id"] = round.id
-        round_dict["description"] = round.description if round.description else ""
-        round_dict["url"] = round.url
-        if round.url:
-            round_dict["unopened"] = round.id not in linked_out_rounds
-        if round.parent_round:
-            round_dict["parent_round"] = round.parent_round.name
-            round_dict["parent_round_id"] = round.parent_round_id
-        member_ids = sorted(puzzle_ids_by_round[round.id], key=position.__getitem__)
+        round_dict["round"] = round['name']
+        round_dict["id"] = round['id']
+        round_dict["description"] = round['description'] if round['description'] else ""
+        round_dict["url"] = round['url']
+        if round['url']:
+            round_dict["unopened"] = round['id'] not in linked_out_rounds
+        if round['parent_round_id'] is not None:
+            round_dict["parent_round"] = round['parent_round__name']
+            round_dict["parent_round_id"] = round['parent_round_id']
+        member_ids = sorted(puzzle_ids_by_round[round['id']], key=position.__getitem__)
         if member_ids:
             round_dict["puzzles"] = [info_by_id[pid] for pid in member_ids]
         rounds_output.append(round_dict)
 
-    unassigned = [info_by_id[p.id] for p in puzzles if p.id not in in_some_round]
+    unassigned = [info_by_id[row[0]] for row in puzzles if row[0] not in in_some_round]
     if unassigned:
         rounds_output.append(
             {
@@ -347,8 +348,8 @@ def api_overview(request):
         )
 
     overview_dict["rounds"] = rounds_output
-    overview_dict["statuses"] = [str(status) for status in Status.objects.all()]
-    overview_dict["priorities"] = [str(priority) for priority in Priority.objects.all()]
+    overview_dict["statuses"] = list(Status.objects.values_list('text', flat=True))
+    overview_dict["priorities"] = list(Priority.objects.values_list('text', flat=True))
 
     return JsonResponse(overview_dict)
 
