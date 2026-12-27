@@ -11,3 +11,6 @@ DATABASES = {
 }
 
 PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+
+# Tests change data and re-read the overview straight away.
+OVERVIEW_CACHE_SECONDS = 0

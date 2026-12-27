@@ -281,6 +281,33 @@ class BatchedViewsTests(IsolatedTestCase):
         # linked-out, statuses, priorities. Change deliberately if the view changes.
         self.assertEqual(large['/api_overview'], 12)
 
+    def test_overview_shared_cache(self):
+        from django.test import override_settings
+        from puzzles import views
+        views._overview_shared_cache.clear()
+        self.addCleanup(views._overview_shared_cache.clear)
+        p = self.add_puzzles(3)
+        with override_settings(OVERVIEW_CACHE_SECONDS=60):
+            first = self.client.get('/api_overview').json()
+            # A cache hit only runs the auth user lookup + this user's linked-out puzzles and rounds.
+            self.assertEqual(self.count_queries('/api_overview'), 3)
+            # Shared data may be stale within the TTL...
+            Puzzle.objects.filter(id=p.id).update(title='Renamed')
+            self.assertEqual(self.client.get('/api_overview').json(), first)
+            # ...but what this user has opened is always current, and never leaks to other users.
+            AccessLog.objects.create(user=self.user, puzzle=p, linkedOut=True)
+            def unopened(data):
+                return {q['id']: q['unopened'] for r in data['rounds'] for q in r.get('puzzles', [])}
+            self.assertTrue(unopened(first)[p.id])
+            self.assertFalse(unopened(self.client.get('/api_overview').json())[p.id])
+            self.client.force_login(self.other)
+            self.assertFalse(unopened(self.client.get('/api_overview').json())[p.id])  # other linked out in add_puzzles
+            self.client.force_login(self.user)
+        # Past the TTL (or with caching off) the change shows.
+        views._overview_shared_cache.clear()
+        titles = {q['title'] for r in self.client.get('/api_overview').json()['rounds'] for q in r.get('puzzles', [])}
+        self.assertIn('Renamed', titles)
+
     def test_overview_content(self):
         meta = self.make_puzzle('Meta')
         meta.rounds.add(self.rounds[0], self.rounds[1])
