@@ -46,7 +46,7 @@ DATABASES = {
         'OPTIONS': {
             "pool": {
                 "min_size": 1,
-                "max_size": 1,
+                "max_size": 2,
                 "timeout": 10,
                 "max_lifetime": 3600,
             },
@@ -54,7 +54,7 @@ DATABASES = {
     }
 }
 
-
+SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 
 # Local time zone for this installation. Choices can be found here:
 # http://en.wikipedia.org/wiki/List_of_tz_zones_by_name

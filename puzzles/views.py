@@ -573,7 +573,7 @@ def api_unloved_by_spreadsheet(request):
 @login_required
 @user_passes_test(zulip_user_account_active,login_url='puzzles.views.need_zulip_login')
 def overview(request):
-    hunt_requested = UserProfile.objects.get(user=request.user).active_hunt_id
+    hunt_requested = UserProfile.objects.filter(user=request.user).values_list("active_hunt_id", flat=True).first()
     return render(request, "puzzles/overview.html",
                   context=base_context({"hunt":hunt_requested,}))
 
