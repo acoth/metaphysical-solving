@@ -36,6 +36,21 @@ py-spy (one worker, request threads only):
 Harness: a settings module that imports `solving.settings` with DEBUG off, a session cookie created via `SessionStore`, and a small asyncio
 keep-alive load generator. Output was checked identical to the baseline for 3 users × every `?hunt=` value.
 
+## Production results (wrk2 from a laptop, 45 s runs)
+
+| deployed | wrk2 | throughput | p50 | p99 |
+| --- | --- | --- | --- | --- |
+| master `53ecce9` | -c100, over capacity | 267 req/s (ceiling) | 2.64 s (backlog) | 7.82 s |
+| `cbc3abe` (pool, values(), shared cache) | -c100, same -R | 300 req/s (kept up) | 138 ms (mostly network RTT) | 261 ms |
+| `cbc3abe` | -c200 -R1500 | 874 req/s (ceiling) | backlog | backlog |
+| `55b26ae` (+ Unix socket) | -c200 -R1500 | 932 req/s (ceiling) | backlog | backlog |
+
+At 932 req/s (pidstat, 4C/8T box): the 8 gunicorn workers use ~73% CPU each (~5.9 CPUs), with ~23% run-queue wait.
+The 16 postgres backends use ~4% each (~0.65 CPU in all). The box is CPU-bound in Python, not in the database: about 6 ms of
+gunicorn CPU per request. That is mostly Django's fixed per-request cost (middleware, auth lookup, compiling 3 ORM queries,
+JSON, gunicorn access log). The time py-spy shows in psycopg send/wait is mostly threads waiting for the GIL or for a CPU, since
+Postgres is nearly idle.
+
 ## To validate in production
 Deploy `perf-overview` and restart gunicorn. Rerun the same wrk2 command (the same `-R`, and also a higher `-R` to find the new ceiling),
 and capture nginx logs and py-spy again. Compare against the table above.
