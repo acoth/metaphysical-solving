@@ -30,6 +30,7 @@ from django.utils.timezone import now
 from puzzles.models import AccessLog, Config, Hunt, JitsiRooms, Location, Priority, Puzzle, PuzzleWrongAnswer, QueuedAnswer, \
     Round, RoundLinkout, Status, SubmittedAnswer, Tag, UploadedFile, UserProfile, QueuedHint
 from puzzles.googlespreadsheet import get_last_revs
+from puzzles.context_processors import get_profile
 from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solvers_by_puzzle
 
 from puzzles.submit import submit_answer
@@ -76,17 +77,41 @@ def get_jitsi_data():
         user_list = None
     return user_list
 
-# This provides base context for template views
+# A tiny per-process cache: returns builder()'s result, reusing it for `ttl` seconds (0 disables).
+# Values are kept as Python objects (no pickling, unlike the LocMem cache) and must not be mutated.
+def process_cached(store, key, ttl, builder):
+    if ttl > 0:
+        hit = store.get(key)
+        if hit is not None and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+    value = builder()
+    if ttl > 0:
+        store[key] = (time.monotonic(), value)
+    return value
+
+# Hunts, locations and the current hunt, shown in every page's header. They change rarely, so each
+# worker reuses them for settings.PAGE_HEADER_CACHE_SECONDS.
+_header_cache = {}
+
+def header_lists():
+    return process_cached(_header_cache, 'header', getattr(settings, 'PAGE_HEADER_CACHE_SECONDS', 0),
+                          lambda: {'locations': list(Location.objects.all()),
+                                   'hunts': list(Hunt.objects.all()),
+                                   'current_hunt': Hunt.current()})
+
+# This provides base context for template views. The user's profile comes from the
+# puzzles.context_processors.profile context processor.
 def base_context(d = {}):
     d1 = dict(d)
     d1['teamname'] = settings.TEAMNAME
     d1['hqphone'] = settings.HQPHONE
     d1['hqemail'] = settings.HQEMAIL
-    d1['locations'] = Location.objects.all()
+    header = header_lists()
+    d1['locations'] = header['locations']
     d1['zulip_url'] = settings.ZULIP_SERVER_URL
     d1['admin_link']=settings.SHOW_ADMIN_LINK
-    d1['hunts'] = Hunt.objects.all()
-    d1['current_hunt'] = Hunt.current()
+    d1['hunts'] = header['hunts']
+    d1['current_hunt'] = header['current_hunt']
     try:
         d1['bug_reports'] = settings.BUG_REPORTS_ENABLED
     except AttributeError:
@@ -246,15 +271,8 @@ def rounds_depth_first(rounds):
 _overview_shared_cache = {}
 
 def overview_shared(hunt_id):
-    ttl = getattr(settings, 'OVERVIEW_CACHE_SECONDS', 0)
-    if ttl > 0:
-        hit = _overview_shared_cache.get(hunt_id)
-        if hit is not None and time.monotonic() - hit[0] < ttl:
-            return hit[1]
-    shared = build_overview_shared(hunt_id)
-    if ttl > 0:
-        _overview_shared_cache[hunt_id] = (time.monotonic(), shared)
-    return shared
+    return process_cached(_overview_shared_cache, hunt_id, getattr(settings, 'OVERVIEW_CACHE_SECONDS', 0),
+                          lambda: build_overview_shared(hunt_id))
 
 # Builds the user-independent overview data. Raises Hunt.DoesNotExist for an unknown hunt id.
 # Runs a fixed number of queries regardless of how many rounds/puzzles there are (see
@@ -610,7 +628,8 @@ def api_unloved_by_spreadsheet(request):
 @login_required
 @user_passes_test(zulip_user_account_active,login_url='puzzles.views.need_zulip_login')
 def overview(request):
-    hunt_requested = UserProfile.objects.filter(user=request.user).values_list("active_hunt_id", flat=True).first()
+    profile = get_profile(request)
+    hunt_requested = profile.active_hunt_id if profile else None
     return render(request, "puzzles/overview.html",
                   context=base_context({"hunt":hunt_requested,}))
 

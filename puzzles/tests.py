@@ -600,3 +600,40 @@ class ZulipActiveCheckTests(IsolatedTestCase):
     def test_zulip_unreachable_lets_user_in(self):
         self.client_mock.get_user_presence.side_effect = ConnectionError('down')
         self.assertTrue(_zulip.zulip_user_account_active(self.user))
+
+
+@_override_settings(LIMBO_DISABLED=True)
+class PageHeaderTests(IsolatedTestCase):
+    """The header's profile is loaded once per request; hunts/locations are cached per process."""
+
+    def setUp(self):
+        super().setUp()
+        _views._header_cache.clear()
+        self.addCleanup(_views._header_cache.clear)
+        self.hunt = Hunt.objects.create(name='2027', is_current=True)
+        self.client.force_login(self.user)
+
+    def test_overview_page_queries(self):
+        from puzzles.models import UserProfile
+        UserProfile.objects.filter(user=self.user).update(active_hunt=self.hunt)
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.client.get('/overview/')
+            with CaptureQueriesContext(_connection) as ctx:
+                response = self.client.get('/overview/')
+        self.assertEqual(response.status_code, 200)
+        # Auth user + the profile (with location and active hunt joined in).
+        self.assertEqual(len(ctx), 2, [q['sql'] for q in ctx.captured_queries])
+        html = response.content.decode()
+        self.assertIn('<option value="2027" selected>2027</option>', html)
+        self.assertIn('id="user-location">unknown</span>', html)
+
+    def test_header_lists_are_reused_within_ttl(self):
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
+            Hunt.objects.create(name='2028')
+            self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
+        self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027', '2028'])  # cache off
+
+    def test_anonymous_pages_render(self):
+        self.client.logout()
+        self.assertEqual(self.client.get('/login/').status_code, 200)

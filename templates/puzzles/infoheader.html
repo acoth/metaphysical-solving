@@ -221,10 +221,10 @@
     <div id="user-header" class="user-header" onclick="toggleUserPopup()">
       <div class="user-info">
         <span class="username">{{ user.first_name }}</span>
-        <span class="location" id="user-location">{{ user.userprofile.location }}</span>
-        <span class="location" id="user-hunt">{% if user.userprofile.active_hunt %}{{ user.userprofile.active_hunt }}{% else %}Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}{% endif %}</span>
+        <span class="location" id="user-location">{{ profile.location }}</span>
+        <span class="location" id="user-hunt">{% if profile.active_hunt %}{{ profile.active_hunt }}{% else %}Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}{% endif %}</span>
       </div>
-      {% if user.userprofile.picture %}
+      {% if profile.picture %}
         <img class="user-avatar" src="/profile_photo" />
       {% else %}
         <i class="ti ti-user user-avatar-icon"></i>
@@ -244,7 +244,7 @@
 
 <!-- The popup that appears when the user info is clicked -->
 <div class="userpopup" id="userpopup">
-  {% if user.userprofile.picture %}
+  {% if profile.picture %}
     <img class="user-avatar big" src="/profile_photo" />
   {% else %}
     <i class="ti ti-user user-avatar-icon big"></i>
@@ -264,7 +264,7 @@
         <div class="selectwrap">
         <select onchange="changeUserLocation()" id="location-select" name="location">
              {% for location in locations %}
-                 <option{% if location == user.userprofile.location %} selected="true"{% endif %} >{{ location.name }}</option>
+                 <option{% if location == profile.location %} selected="true"{% endif %} >{{ location.name }}</option>
              {% endfor %}
         </select>
         <i class="ti ti-chevron-down select-icon"></i>
@@ -275,11 +275,11 @@
         <div class="selectwrap">
         <select onchange="changeUserHunt()" id="hunt-select" name="hunt">
              <optgroup label="Current Hunt">
-               <option value=""{% if not user.userprofile.active_hunt %} selected{% endif %}>Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}</option>
+               <option value=""{% if not profile.active_hunt %} selected{% endif %}>Current Hunt{% if current_hunt %} ({{ current_hunt }}){% endif %}</option>
              </optgroup>
              <optgroup label="Other Hunts">
              {% for hunt in hunts %}
-               <option value="{{ hunt.name }}"{% if hunt == user.userprofile.active_hunt %} selected{% endif %}>{{ hunt.name }}</option>
+               <option value="{{ hunt.name }}"{% if hunt == profile.active_hunt %} selected{% endif %}>{{ hunt.name }}</option>
              {% endfor %}
              </optgroup>
         </select>
