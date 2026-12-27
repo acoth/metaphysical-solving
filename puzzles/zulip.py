@@ -11,6 +11,7 @@ import secrets
 from django.conf import settings
 from datetime import datetime, timedelta, timezone
 from django.utils import timezone as django_timezone
+from django.core.cache import cache
 
 def zulip_send(user, stream, subject, message):
     if not os.path.exists('configuration/zulip/b+logger.conf'):
@@ -56,24 +57,25 @@ def zulip_user_account_active(user):
         print("assuming limbo is on!")
         pass
 
-
     recent_enough = timedelta(days=5)
-    user_zulip_status = UserZulipStatus.objects.get(user=user)
-    if user_zulip_status.active_checked and (django_timezone.now() - user_zulip_status.active_checked) < recent_enough:
-        print("user_zulip_status.active_checked")
-        return True
-    client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
-    zid = get_user_zulip_id(user)
-    if zid>0:
+    last_active = cache.get_or_set(f"zulip_last_active{user}",
+                                   lambda: UserZulipStatus.objects.get(user=user).active_checked,
+                                   3600)
+    if last_active is None:
+        client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
+        zid = get_user_zulip_id(user)
+        if zid==0:
+            return True
         result = client.get_user_presence(zid)
         try:
-            last_update = datetime.fromtimestamp(result["presence"]["active_timestamp"], timezone.utc)
-            user_zulip_status.active_checked = last_update
-            user_zulip_status.save()
-            return (django_timezone.now()-last_update) < recent_enough
+            last_active = datetime.fromtimestamp(result["presence"]["active_timestamp"], timezone.utc)
         except KeyError:
             return False
-    return True
+        uzs = UserZulipStatus.objects.get(user=user)
+        uzs.active_checked = last_active
+        uzs.save()
+        cache.set(f"zulip_last_active{user}", last_active, 3600)
+    return (django_timezone.now() - last_active) < recent_enough
 
 from puzzles.models import UserZulipStatus
 
@@ -81,5 +83,7 @@ def get_user_zulip_id(user):
     #client = zulip.Client(config_file="configuration/zulip/b+logger.conf")
     #result = client.call_endpoint(url=f"/users/"+user.email,method="GET",)
     #return result["user"]["user_id"]
-    return UserZulipStatus.objects.get(user=user).zulip_id
+    return cache.get_or_set(f"user_zulip_id{user}",
+                            lambda: UserZulipStatus.objects.get(user=user).zulip_id,
+                            3600)
 
