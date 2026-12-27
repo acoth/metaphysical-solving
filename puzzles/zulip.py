@@ -76,6 +76,14 @@ def zulip_user_account_active(user):
         print("assuming limbo is on!")
         pass
 
+    # No Zulip account to check against (zulip_id is cached by get_user_zulip_id).
+    try:
+        zid = get_user_zulip_id(user)
+    except UserZulipStatus.DoesNotExist:
+        return True
+    if zid == 0:
+        return True
+
     now = django_timezone.now()
     active_key = f"zulip_last_active{user.pk}"
     last_active = cache.get(active_key)
@@ -91,12 +99,6 @@ def zulip_user_account_active(user):
     recheck_key = f"zulip_inactive_checked{user.pk}"
     if cache.get(recheck_key):
         return False
-    try:
-        zid = get_user_zulip_id(user)
-    except UserZulipStatus.DoesNotExist:
-        return True  # never set up with Zulip; nothing to check against (as for zulip_id 0)
-    if zid == 0:
-        return True
     try:
         result = _presence_client().get_user_presence(zid)
     except Exception as e:
