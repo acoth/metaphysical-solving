@@ -69,8 +69,8 @@ request time, two-thirds of it in queries made lazily by the shared header (`inf
 - The header made 6 queries: the profile, its location and active hunt separately, all locations, all hunts, and the current hunt.
 
 ## Changes
-1. `8fa04f9`, `dc55080`: the Zulip check trusts a stored time only while it's within the window and otherwise asks Zulip. An "inactive" answer is
-   cached for 30 s. Users with no Zulip account return before any query or Zulip call. One client is kept per thread. If Zulip is unreachable,
+1. `8fa04f9`, `dc55080`: the Zulip check trusts a stored time only while it's within the window and otherwise asks Zulip. An "inactive" answer isn't
+   cached, so a user is let in on their first click after logging in to Zulip. Users with no Zulip account return before any query or Zulip call. One client is kept per thread. If Zulip is unreachable,
    the user is let in.
 2. `13dc15f`: the profile is loaded once per request with `select_related` (the `puzzles.context_processors.profile` context processor),
    and hunts, locations and the current hunt are kept per process for `PAGE_HEADER_CACHE_SECONDS` (10).

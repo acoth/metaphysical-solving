@@ -576,14 +576,15 @@ class ZulipActiveCheckTests(IsolatedTestCase):
         self.assertTrue(_zulip.zulip_user_account_active(self.user))
         self.assertEqual(self.client_mock.get_user_presence.call_count, 1)
 
-    def test_inactive_user_is_not_rechecked_on_every_request(self):
+    def test_user_is_let_in_as_soon_as_they_log_in_to_zulip(self):
         self.presence(_timedelta(days=30))
         self.assertFalse(_zulip.zulip_user_account_active(self.user))
-        self.assertFalse(_zulip.zulip_user_account_active(self.user))
-        self.assertEqual(self.client_mock.get_user_presence.call_count, 1)
-        _cache.delete(f"zulip_inactive_checked{self.user.pk}")  # recheck window passed
-        self.presence(_timedelta(seconds=10))  # they logged in to Zulip
+        self.presence(_timedelta(seconds=10))  # they log in to Zulip and click "continue" straight away
         self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.assertEqual(self.client_mock.get_user_presence.call_count, 2)
+        # Now stored and recent: no more Zulip calls.
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.assertEqual(self.client_mock.get_user_presence.call_count, 2)
 
     def test_no_presence_data_counts_as_inactive(self):
         self.client_mock.get_user_presence.return_value = {'result': 'error'}

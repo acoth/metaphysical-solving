@@ -54,10 +54,6 @@ def zulip_create_user(email, full_name, short_name):
 # UserZulipStatus.active_checked (and cached per process) and only re-fetched from Zulip once it's
 # missing or older than the window, so active users cost no Zulip call at all.
 ACTIVE_WINDOW = timedelta(days=5)
-# After Zulip says a user isn't active, don't ask again for this long (each page view would otherwise
-# make a Zulip API call); they see the "log in to Zulip" page meanwhile.
-INACTIVE_RECHECK_SECONDS = 30
-
 _presence_clients = threading.local()
 
 def _presence_client():
@@ -95,10 +91,9 @@ def zulip_user_account_active(user):
     if last_active is not None and now - last_active < ACTIVE_WINDOW:
         return True
 
-    # Missing or stale: ask Zulip, unless we asked very recently.
-    recheck_key = f"zulip_inactive_checked{user.pk}"
-    if cache.get(recheck_key):
-        return False
+    # Missing or stale: ask Zulip. Not cached when the answer is "inactive", so a user who has just
+    # logged in to Zulip gets in on their next click. Only page views (not polled APIs) run this check,
+    # and an inactive user is sent to the "log in to Zulip" page, so this is about one call per click.
     try:
         result = _presence_client().get_user_presence(zid)
     except Exception as e:
@@ -114,7 +109,6 @@ def zulip_user_account_active(user):
         cache.set(active_key, fetched, 3600)
         if now - fetched < ACTIVE_WINDOW:
             return True
-    cache.set(recheck_key, True, INACTIVE_RECHECK_SECONDS)
     return False
 
 from puzzles.models import UserZulipStatus
