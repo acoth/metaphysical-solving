@@ -631,10 +631,37 @@ class PageHeaderTests(IsolatedTestCase):
     def test_header_lists_are_reused_within_ttl(self):
         with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
             self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
-            Hunt.objects.create(name='2028')
+            # A change this worker doesn't see (queryset update: no signals, like another worker's save)...
+            Hunt.objects.filter(name='2027').update(name='2027b')
             self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
-        self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027', '2028'])  # cache off
+            # ...while a save through this worker clears its copy at once.
+            Hunt.objects.create(name='2028')
+            self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027b', '2028'])
 
     def test_anonymous_pages_render(self):
         self.client.logout()
         self.assertEqual(self.client.get('/login/').status_code, 200)
+
+
+class MotdTests(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        _views._motd_cache.clear()
+        self.addCleanup(_views._motd_cache.clear)
+        self.client.force_login(self.user)
+
+    def test_motd_cached_and_cleared_on_save(self):
+        self.config.motd = 'hello'
+        self.config.save()
+        with _override_settings(MOTD_CACHE_SECONDS=60):
+            self.assertEqual(self.client.get('/api_motd/').json(), {'motd': 'hello'})
+            with CaptureQueriesContext(_connection) as ctx:
+                self.assertEqual(self.client.get('/api_motd/').json(), {'motd': 'hello'})
+            self.assertEqual(len(ctx), 1)  # just the auth user lookup
+            self.config.motd = 'changed'
+            self.config.save()  # clears this worker's copy
+            self.assertEqual(self.client.get('/api_motd/').json(), {'motd': 'changed'})
+
+    def test_no_config_gives_empty_motd(self):
+        Config.objects.all().delete()
+        self.assertEqual(self.client.get('/api_motd/').json(), {'motd': ''})

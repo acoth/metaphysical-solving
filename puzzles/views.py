@@ -21,6 +21,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.urls import reverse
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models.signals import post_delete, post_save
 from django.db.transaction import  non_atomic_requests
 from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -98,6 +99,35 @@ def header_lists():
                           lambda: {'locations': list(Location.objects.all()),
                                    'hunts': list(Hunt.objects.all()),
                                    'current_hunt': Hunt.current()})
+
+# Rarely-changing values shared by every user: the motd (polled by every page every 20 s) and the
+# tag/status/priority choices (sent with every api_puzzle response). Each worker reuses them for a few
+# seconds; saving one of these models through a worker also drops that worker's copy at once.
+_motd_cache = {}
+_choice_lists_cache = {}
+
+def current_motd():
+    def build():
+        rows = list(Config.objects.values_list('motd', flat=True)[:2])
+        return rows[0] if len(rows) == 1 else ""  # no Config, or several: as before, show nothing
+    return process_cached(_motd_cache, 'motd', getattr(settings, 'MOTD_CACHE_SECONDS', 0), build)
+
+def choice_lists():
+    return process_cached(_choice_lists_cache, 'choices', getattr(settings, 'PAGE_HEADER_CACHE_SECONDS', 0),
+                          lambda: {'tags': list(Tag.objects.values_list('name', flat=True)),
+                                   'statuses': list(Status.objects.values_list('text', flat=True)),
+                                   'priorities': list(Priority.objects.values_list('text', flat=True))})
+
+def _clear_on_change(cache_dict, *models):
+    def clear(**kwargs):
+        cache_dict.clear()
+    for model in models:
+        post_save.connect(clear, sender=model, weak=False)
+        post_delete.connect(clear, sender=model, weak=False)
+
+_clear_on_change(_motd_cache, Config)
+_clear_on_change(_choice_lists_cache, Tag, Status, Priority)
+_clear_on_change(_header_cache, Hunt, Location)
 
 # This provides base context for template views. The user's profile comes from the
 # puzzles.context_processors.profile context processor.
@@ -201,10 +231,7 @@ def api_upload_files(request, puzzle_id):
 # API endpoint for getting updates to the page-top message
 @login_required
 def api_motd(request):
-    try:
-        return JsonResponse({"motd": Config.objects.get().motd})
-    except (Config.DoesNotExist, Config.MultipleObjectsReturned):
-        return JsonResponse({"motd": ""})
+    return JsonResponse({"motd": current_motd()})
 
 # API endpoint for getting puzzle's solver history
 @login_required

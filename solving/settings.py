@@ -65,8 +65,11 @@ SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 # How long (seconds) each worker reuses the user-independent part of /api_overview (puzzles,
 # rounds, statuses, solver counts) before re-reading it. 0 disables. See puzzles.views.overview_shared.
 OVERVIEW_CACHE_SECONDS = 5
-# Same, for the hunts/locations/current hunt shown in every page's header (puzzles.views.header_lists).
+# Same, for the hunts/locations/current hunt shown in every page's header (puzzles.views.header_lists)
+# and the tag/status/priority choices sent with each puzzle (puzzles.views.choice_lists).
 PAGE_HEADER_CACHE_SECONDS = 10
+# Same, for the message of the day that every page polls every 20 s (puzzles.views.current_motd).
+MOTD_CACHE_SECONDS = 5
 
 # Local time zone for this installation. Choices can be found here:
 # http://en.wikipedia.org/wiki/List_of_tz_zones_by_name
