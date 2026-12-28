@@ -527,3 +527,114 @@ class SolverHintResolutionTests(IsolatedTestCase):
         self.hunt.refresh_from_db()
         self.assertTrue(self.hunt.solvers_can_resolve_hints)
         self.assertEqual(self.client.get('/hints/settings/%d/' % self.hunt.id).status_code, 405)
+
+
+from datetime import timedelta as _timedelta
+from django.core.cache import cache as _cache
+from django.test import override_settings as _override_settings
+
+from puzzles import zulip as _zulip
+from puzzles.models import UserZulipStatus
+
+
+@_override_settings(LIMBO_DISABLED=False)
+class ZulipActiveCheckTests(IsolatedTestCase):
+    """zulip_user_account_active: stored activity is trusted only while recent; otherwise Zulip is asked."""
+
+    def setUp(self):
+        super().setUp()
+        _cache.clear()
+        self.addCleanup(_cache.clear)
+        self.client_mock = mock.MagicMock()
+        patcher = mock.patch('puzzles.zulip._presence_client', return_value=self.client_mock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        UserZulipStatus.objects.filter(user=self.user).delete()
+        self.status = UserZulipStatus.objects.create(user=self.user, zulip_id=42)
+
+    def set_active(self, ago):
+        UserZulipStatus.objects.filter(pk=self.status.pk).update(active_checked=_now() - ago)
+
+    def presence(self, ago):
+        self.client_mock.get_user_presence.return_value = {
+            'presence': {'active_timestamp': (_now() - ago).timestamp()}}
+
+    def test_recent_stored_activity_needs_no_zulip_call(self):
+        self.set_active(_timedelta(days=1))
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.client_mock.get_user_presence.assert_not_called()
+
+    def test_stale_stored_activity_is_refreshed_from_zulip(self):
+        # Previously a stale stored time was never rechecked, locking the user out for good.
+        self.set_active(_timedelta(days=30))
+        self.presence(_timedelta(minutes=5))
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.client_mock.get_user_presence.assert_called_once_with(42)
+        self.status.refresh_from_db()
+        self.assertLess(_now() - self.status.active_checked, _timedelta(hours=1))
+        # Now recent, so no further Zulip calls.
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.assertEqual(self.client_mock.get_user_presence.call_count, 1)
+
+    def test_user_is_let_in_as_soon_as_they_log_in_to_zulip(self):
+        self.presence(_timedelta(days=30))
+        self.assertFalse(_zulip.zulip_user_account_active(self.user))
+        self.presence(_timedelta(seconds=10))  # they log in to Zulip and click "continue" straight away
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.assertEqual(self.client_mock.get_user_presence.call_count, 2)
+        # Now stored and recent: no more Zulip calls.
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.assertEqual(self.client_mock.get_user_presence.call_count, 2)
+
+    def test_no_presence_data_counts_as_inactive(self):
+        self.client_mock.get_user_presence.return_value = {'result': 'error'}
+        self.assertFalse(_zulip.zulip_user_account_active(self.user))
+
+    def test_no_zulip_account_needs_no_zulip_call(self):
+        UserZulipStatus.objects.filter(pk=self.status.pk).update(zulip_id=0)
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        UserZulipStatus.objects.filter(pk=self.status.pk).delete()
+        _cache.clear()
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+        self.client_mock.get_user_presence.assert_not_called()
+
+    def test_zulip_unreachable_lets_user_in(self):
+        self.client_mock.get_user_presence.side_effect = ConnectionError('down')
+        self.assertTrue(_zulip.zulip_user_account_active(self.user))
+
+
+@_override_settings(LIMBO_DISABLED=True)
+class PageHeaderTests(IsolatedTestCase):
+    """The header's profile is loaded once per request; hunts/locations are cached per process."""
+
+    def setUp(self):
+        super().setUp()
+        _views._header_cache.clear()
+        self.addCleanup(_views._header_cache.clear)
+        self.hunt = Hunt.objects.create(name='2027', is_current=True)
+        self.client.force_login(self.user)
+
+    def test_overview_page_queries(self):
+        from puzzles.models import UserProfile
+        UserProfile.objects.filter(user=self.user).update(active_hunt=self.hunt)
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.client.get('/overview/')
+            with CaptureQueriesContext(_connection) as ctx:
+                response = self.client.get('/overview/')
+        self.assertEqual(response.status_code, 200)
+        # Auth user + the profile (with location and active hunt joined in).
+        self.assertEqual(len(ctx), 2, [q['sql'] for q in ctx.captured_queries])
+        html = response.content.decode()
+        self.assertIn('<option value="2027" selected>2027</option>', html)
+        self.assertIn('id="user-location">unknown</span>', html)
+
+    def test_header_lists_are_reused_within_ttl(self):
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
+            Hunt.objects.create(name='2028')
+            self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027'])
+        self.assertEqual([h.name for h in _views.header_lists()['hunts']], ['2027', '2028'])  # cache off
+
+    def test_anonymous_pages_render(self):
+        self.client.logout()
+        self.assertEqual(self.client.get('/login/').status_code, 200)
