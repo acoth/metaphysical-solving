@@ -20,7 +20,7 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.urls import reverse
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import CharField, Exists, OuterRef, Prefetch, Q, Value
 from django.db.models.signals import post_delete, post_save
 from django.db.transaction import  non_atomic_requests
 from django.http import HttpResponse
@@ -32,7 +32,7 @@ from puzzles.models import AccessLog, Config, Hunt, JitsiRooms, Location, Priori
     Round, RoundLinkout, Status, SubmittedAnswer, Tag, UploadedFile, UserProfile, QueuedHint
 from puzzles.googlespreadsheet import get_last_revs
 from puzzles.context_processors import get_profile
-from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solvers_by_puzzle
+from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solver_names, recent_solvers_by_puzzle
 
 from puzzles.submit import submit_answer
 from puzzles.zulip import zulip_send, zulip_user_account_active, get_user_zulip_id
@@ -437,10 +437,11 @@ def api_overview(request):
 # Helper function for building a full puzzle info dict
 def build_puzzle_dict(user, puzzle_id):
     puzzle_dict = {}
-    puzzle_dict["tags"] = [str(tag) for tag in Tag.objects.all()]
-    puzzle_dict["statuses"] = [str(status) for status in Status.objects.all()]
-    puzzle_dict["priorities"] = [str(priority) for priority in Priority.objects.all()]
-    
+    choices = choice_lists()  # the same for every puzzle; cached per process
+    puzzle_dict["tags"] = list(choices["tags"])
+    puzzle_dict["statuses"] = list(choices["statuses"])
+    puzzle_dict["priorities"] = list(choices["priorities"])
+
     puzzle = (Puzzle.objects
               .select_related('status', 'priority', 'hunt')
               .prefetch_related('tags', 'rounds',
@@ -469,14 +470,23 @@ def build_puzzle_dict(user, puzzle_id):
         'jitsi_room_id': puzzle.jitsi_room_id(),
     }
 
-    solvers = [{"name": (solver.first_name + " " + solver.last_name),
-                     "id": solver.id} for solver in puzzle.recent_solvers().order_by('first_name', 'last_name')]
+    # 1 query (was 2: recent user ids, then the users).
+    solvers = [{"name": first_name + " " + last_name, "id": user_id}
+               for user_id, first_name, last_name in recent_solver_names(puzzle.id)]
 
-    puzzle_files = [{"filename": file.name, "url": str(file.url)} for file in puzzle.uploadedfile_set.order_by('id')]
+    puzzle_files = [{"filename": name, "url": str(url)}
+                    for name, url in UploadedFile.objects.filter(puzzle_id=puzzle.id).order_by('id').values_list('name', 'url')]
 
-    queued_answers = [answer.answer for answer in puzzle.queuedanswer_set.order_by('-id')]
-
-    wrong_answers = [answer.answer for answer in puzzle.puzzlewronganswer_set.order_by('-id')]
+    # 1 query for both answer lists, each newest first (was 2).
+    queued_answers, wrong_answers = [], []
+    answer_kind = Value('q', output_field=CharField())
+    for kind, answer, _ in (QueuedAnswer.objects.filter(puzzle_id=puzzle.id)
+                            .annotate(kind=answer_kind).values_list('kind', 'answer', 'id')
+                            .union(PuzzleWrongAnswer.objects.filter(puzzle_id=puzzle.id)
+                                   .annotate(kind=Value('w', output_field=CharField()))
+                                   .values_list('kind', 'answer', 'id'), all=True)
+                            .order_by('-id')):
+        (queued_answers if kind == 'q' else wrong_answers).append(answer)
 
     if queued_answers or wrong_answers:
         p_info["prior_answers"] = {}

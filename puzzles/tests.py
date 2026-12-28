@@ -665,3 +665,40 @@ class MotdTests(IsolatedTestCase):
     def test_no_config_gives_empty_motd(self):
         Config.objects.all().delete()
         self.assertEqual(self.client.get('/api_motd/').json(), {'motd': ''})
+
+
+class ApiPuzzleTests(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        _views._choice_lists_cache.clear()
+        self.addCleanup(_views._choice_lists_cache.clear)
+        self.client.force_login(self.user)
+
+    def test_answers_solvers_and_query_count(self):
+        from puzzles.models import PuzzleWrongAnswer
+        p = self.make_puzzle('P')
+        for answer in ('Q1', 'Q2'):
+            QueuedAnswer.objects.create(puzzle=p, answer=answer)
+        for answer in ('W1', 'W2'):
+            PuzzleWrongAnswer.objects.create(puzzle=p, answer=answer)
+        other = User.objects.create(username='a', first_name='Ann', last_name='Bee')
+        AccessLog.objects.create(user=other, puzzle=p, sessionEnd=_now())
+        AccessLog.objects.create(user=other, puzzle=p, sessionEnd=_now())  # duplicate rows: listed once
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.client.get('/api_puzzle/%d' % p.id)
+            with CaptureQueriesContext(_connection) as ctx:
+                data = self.client.get('/api_puzzle/%d' % p.id).json()
+        info = data['puzzle']
+        self.assertEqual(info['prior_answers'], {'queued': ['Q2', 'Q1'], 'wrong': ['W2', 'W1']})  # newest first
+        self.assertEqual(info['solvers'], [{'name': 'Ann Bee', 'id': other.id}])
+        self.assertEqual(data['statuses'], ['new', 'solved!'])
+        # auth, puzzle, its tags, rounds and hints, solvers, files, answers.
+        self.assertEqual(len(ctx), 8, [q['sql'] for q in ctx.captured_queries])
+
+    def test_new_tag_is_offered_straight_away(self):
+        p = self.make_puzzle('P')
+        with _override_settings(PAGE_HEADER_CACHE_SECONDS=60):
+            self.client.get('/api_puzzle/%d' % p.id)
+            data = self.client.post('/api_update_puzzle/%d' % p.id, data=_json.dumps({'tags': ['brand-new']}),
+                                    content_type='application/json').json()
+        self.assertIn('brand-new', data['tags'])
