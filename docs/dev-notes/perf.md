@@ -54,3 +54,32 @@ Postgres is nearly idle.
 ## To validate in production
 Deploy `perf-overview` and restart gunicorn. Rerun the same wrk2 command (the same `-R`, and also a higher `-R` to find the new ceiling),
 and capture nginx logs and py-spy again. Compare against the table above.
+
+# /overview/ page (2026-12-27, branch `perf-pages`, on top of `perf-overview`)
+
+## Production baseline
+wrk2 -c200 -R1500 against `/overview/`: a ceiling of **418 req/s** (backlog latency), about 62 KB per page. In py-spy, `render()` was 60% of
+request time, two-thirds of it in queries made lazily by the shared header (`infoheader.html`).
+
+## Findings
+- **The Zulip activity check never rechecked Zulip** (`zulip_user_account_active`). Once the stored `active_checked` was more than 5 days old,
+  the user was sent to the "log in to Zulip" page on every visit, permanently. Users with no stored time made a Zulip API call on every page
+  view, because constructing `zulip.Client()` does an HTTPS `get_server_settings` (~140 ms). The production wrk2 user had a fresh stored time,
+  so the load test didn't show this.
+- The header made 6 queries: the profile, its location and active hunt separately, all locations, all hunts, and the current hunt.
+
+## Changes
+1. `8fa04f9`, `dc55080`: the Zulip check trusts a stored time only while it's within the window and otherwise asks Zulip. An "inactive" answer is
+   cached for 30 s. Users with no Zulip account return before any query or Zulip call. One client is kept per thread. If Zulip is unreachable,
+   the user is let in.
+2. `13dc15f`: the profile is loaded once per request with `select_related` (the `puzzles.context_processors.profile` context processor),
+   and hunts, locations and the current hunt are kept per process for `PAGE_HEADER_CACHE_SECONDS` (10).
+
+Queries per page: overview 8 → 2, puzzle 8 → 3, whowhat 11 → 6, unloved 7 → 2, hints 10 → 5. HTML is identical.
+
+## Local results (2 cores, gthread 2x2, 8 keep-alive connections)
+`/overview/`: ~205 → ~315 req/s, p50 ~39 → ~30 ms. These are the best of 3 runs. In some runs gunicorn puts most of the long-lived
+connections on one of its 2 workers, which gives ~175 req/s whatever the code; production behind nginx with 8 workers doesn't have this.
+
+## Not done
+Moving `overview.html`'s ~47 KB of inline JS/CSS into static files would shrink the page and its render cost. This is a frontend refactor.
