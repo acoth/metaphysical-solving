@@ -20,7 +20,7 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.urls import reverse
 from django.db import IntegrityError, transaction
-from django.db.models import CharField, Exists, OuterRef, Prefetch, Q, Value
+from django.db.models import CharField, Exists, OuterRef, Q, Value
 from django.db.models.signals import post_delete, post_save
 from django.db.transaction import  non_atomic_requests
 from django.http import HttpResponse
@@ -442,13 +442,13 @@ def build_puzzle_dict(user, puzzle_id):
     puzzle_dict["statuses"] = list(choices["statuses"])
     puzzle_dict["priorities"] = list(choices["priorities"])
 
-    puzzle = (Puzzle.objects
-              .select_related('status', 'priority', 'hunt')
-              .prefetch_related('tags', 'rounds',
-                                Prefetch('queuedhint_set',
-                                         queryset=QueuedHint.objects.select_related('user').order_by('-id'),
-                                         to_attr='hints_newest_first'))
-              .get(id=puzzle_id))
+    puzzle = Puzzle.objects.select_related('status', 'priority', 'hunt').get(id=puzzle_id)
+    # Plain queries rather than prefetch_related: same number of queries, but prefetching (building
+    # its querysets and attaching the results) cost more than the queries themselves in production.
+    tag_names = list(Puzzle.tags.through.objects.filter(puzzle_id=puzzle.id)
+                     .order_by('tag__order').values_list('tag__name', flat=True))  # as puzzle.tag_list()
+    rounds = list(Round.objects.filter(puzzles=puzzle.id).values_list('id', 'name'))  # as puzzle.round_list()
+    hints_newest_first = list(QueuedHint.objects.filter(puzzle_id=puzzle.id).select_related('user').order_by('-id'))
 
     p_info = {
         "title": puzzle.title,
@@ -462,9 +462,9 @@ def build_puzzle_dict(user, puzzle_id):
                    "submitted": hint.submitted_ago(),
                    "urgent": hint.urgent,
                    "resolved": hint.resolved
-                  } for hint in puzzle.hints_newest_first],
+                  } for hint in hints_newest_first],
         "solvers_can_resolve_hints": bool(puzzle.hunt and puzzle.hunt.solvers_can_resolve_hints),
-        "tags": puzzle.tag_list(),
+        "tags": tag_names,
         "description": puzzle.description,
         "priority": str(puzzle.priority),
         'jitsi_room_id': puzzle.jitsi_room_id(),
@@ -501,10 +501,9 @@ def build_puzzle_dict(user, puzzle_id):
     if puzzle_files:
         p_info["uploaded_files"] = puzzle_files
 
-    rounds = puzzle.round_list()
     if rounds:
-        p_info["round"] = puzzle.round_names()
-        p_info["rounds"] = [{"id": r.id, "name": r.name} for r in rounds]
+        p_info["round"] = ', '.join(name for _, name in rounds)  # as puzzle.round_names()
+        p_info["rounds"] = [{"id": round_id, "name": name} for round_id, name in rounds]
 
     if puzzle.answer:
         p_info["answer"] = puzzle.answer
