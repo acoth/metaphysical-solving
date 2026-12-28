@@ -702,3 +702,32 @@ class ApiPuzzleTests(IsolatedTestCase):
             data = self.client.post('/api_update_puzzle/%d' % p.id, data=_json.dumps({'tags': ['brand-new']}),
                                     content_type='application/json').json()
         self.assertIn('brand-new', data['tags'])
+
+
+class LogAViewTests(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+        self.puzzle = self.make_puzzle('P')
+        AccessLog.objects.filter(puzzle=self.puzzle).delete()  # drop the log_on_creation row
+
+    def test_first_view_creates_then_updates_with_three_queries(self):
+        self.assertEqual(self.client.get('/api_log_a_view/%d' % self.puzzle.id).status_code, 204)
+        self.assertEqual(AccessLog.objects.filter(puzzle=self.puzzle, user=self.user).count(), 1)
+        with CaptureQueriesContext(_connection) as ctx:
+            self.assertEqual(self.client.get('/api_log_a_view/%d' % self.puzzle.id).status_code, 204)
+        # auth, read this user's log, update it (no Puzzle load).
+        self.assertEqual(len(ctx), 3, [q['sql'] for q in ctx.captured_queries])
+        self.assertTrue(ctx.captured_queries[-1]['sql'].startswith('UPDATE'))
+        self.assertNotIn('"linkedOut"', ctx.captured_queries[-1]['sql'])  # only the session columns
+
+    def test_missing_puzzle_is_404(self):
+        self.assertEqual(self.client.get('/api_log_a_view/999999').status_code, 404)
+        self.assertFalse(AccessLog.objects.filter(puzzle_id=999999).exists())
+
+    def test_duplicate_logs_dont_break_it(self):
+        first = AccessLog.objects.create(user=self.user, puzzle=self.puzzle)
+        AccessLog.objects.create(user=self.user, puzzle=self.puzzle)
+        self.assertEqual(self.client.get('/api_log_a_view/%d' % self.puzzle.id).status_code, 204)
+        first.refresh_from_db()
+        self.assertGreater(first.sessionEnd.year, 1970)  # the oldest row is the one updated

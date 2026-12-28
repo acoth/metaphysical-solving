@@ -362,17 +362,7 @@ class Puzzle(OrderedModel):
         return reverse("puzzles.views.puzzle_jitsi_page",args=[self.id])
         
     def log_a_view(self,user):
-        current = now()
-        userLog = AccessLog.objects.get_or_create(puzzle=self,user=user)[0]
-        if (current-userLog.sessionEnd)>settings.MAX_GAP_LENGTH:
-            userLog.sessionStart=current
-        elif (current-userLog.sessionStart)>settings.MIN_SESSION_LENGTH:
-            accounted_for_already = int((userLog.sessionEnd-userLog.sessionStart).seconds/60) if (userLog.sessionEnd-userLog.sessionStart)>settings.MIN_SESSION_LENGTH else 0
-            time_adjustment = int((current-userLog.sessionStart).seconds/60)-accounted_for_already
-            userLog.accumulatedMinutes = userLog.accumulatedMinutes+time_adjustment
-            userLog.lastUpdate = current
-        userLog.sessionEnd=current
-        userLog.save()
+        AccessLog.log_view(self.id, user)
 
     def all_distinct_logs(self):
         return AccessLog.objects.filter(puzzle__exact=self).distinct()
@@ -569,6 +559,31 @@ class AccessLog(models.Model):
     sessionEnd = models.DateTimeField(default=datetime(1970, 1, 1, 0, 0, tzinfo=timezone.utc))    
     def __str__(self):
         return self.puzzle.title + " / " + self.user.email
+
+    @classmethod
+    def log_view(cls, puzzle_id, user):
+        """Record that `user` is viewing the puzzle now, extending or starting their session and adding
+        to their accumulated time. Returns False if there is no such puzzle.
+
+        Usually two queries: read this user's log for the puzzle, update its changed columns. The
+        puzzle's existence is only checked when the log has to be created. If there are several logs
+        for the pair (nothing prevents that), the oldest is used."""
+        current = now()
+        userLog = cls.objects.filter(puzzle_id=puzzle_id, user=user).order_by('id').first()
+        if userLog is None:
+            if not Puzzle.objects.filter(id=puzzle_id).exists():
+                return False
+            userLog = cls.objects.create(puzzle_id=puzzle_id, user=user)
+        if (current-userLog.sessionEnd)>settings.MAX_GAP_LENGTH:
+            userLog.sessionStart=current
+        elif (current-userLog.sessionStart)>settings.MIN_SESSION_LENGTH:
+            accounted_for_already = int((userLog.sessionEnd-userLog.sessionStart).seconds/60) if (userLog.sessionEnd-userLog.sessionStart)>settings.MIN_SESSION_LENGTH else 0
+            time_adjustment = int((current-userLog.sessionStart).seconds/60)-accounted_for_already
+            userLog.accumulatedMinutes = userLog.accumulatedMinutes+time_adjustment
+            userLog.lastUpdate = current
+        userLog.sessionEnd=current
+        userLog.save(update_fields=['sessionStart', 'sessionEnd', 'accumulatedMinutes', 'lastUpdate'])
+        return True
 
 class RoundLinkout(models.Model):
     """A user has opened a round's own page (Round.url) through the round link-out."""

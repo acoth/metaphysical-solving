@@ -591,12 +591,10 @@ def api_update_puzzle (request, puzzle_id):
 # API endpoint for logging a user's view
 @login_required
 def api_log_a_view(request, puzzle_id):
-    puzzle = Puzzle.objects.get(id=puzzle_id)
-    if puzzle:
-        puzzle.log_a_view(user=request.user)
+    # Doesn't load the Puzzle: AccessLog.log_view only checks it exists when creating the log.
+    if AccessLog.log_view(int(puzzle_id), request.user):
         return HttpResponse(status=204)
-    else:
-        return HttpResponse(status=418)
+    return HttpResponse(status=404)
 
 # Puzzles eligible for the unloved lists, with everything the lists display preloaded.
 # Config is fetched once; the exempt statuses/tags are used as subqueries.
