@@ -20,7 +20,8 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.urls import reverse
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import CharField, Exists, OuterRef, Q, Value
+from django.db.models.signals import post_delete, post_save
 from django.db.transaction import  non_atomic_requests
 from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -31,7 +32,7 @@ from puzzles.models import AccessLog, Config, Hunt, JitsiRooms, Location, Priori
     Round, RoundLinkout, Status, SubmittedAnswer, Tag, UploadedFile, UserProfile, QueuedHint
 from puzzles.googlespreadsheet import get_last_revs
 from puzzles.context_processors import get_profile
-from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solvers_by_puzzle
+from puzzles.queries import linked_out_puzzle_ids, log_summary_by_puzzle, recent_solver_counts, recent_solver_names, recent_solvers_by_puzzle
 
 from puzzles.submit import submit_answer
 from puzzles.zulip import zulip_send, zulip_user_account_active, get_user_zulip_id
@@ -98,6 +99,35 @@ def header_lists():
                           lambda: {'locations': list(Location.objects.all()),
                                    'hunts': list(Hunt.objects.all()),
                                    'current_hunt': Hunt.current()})
+
+# Rarely-changing values shared by every user: the motd (polled by every page every 20 s) and the
+# tag/status/priority choices (sent with every api_puzzle response). Each worker reuses them for a few
+# seconds; saving one of these models through a worker also drops that worker's copy at once.
+_motd_cache = {}
+_choice_lists_cache = {}
+
+def current_motd():
+    def build():
+        rows = list(Config.objects.values_list('motd', flat=True)[:2])
+        return rows[0] if len(rows) == 1 else ""  # no Config, or several: as before, show nothing
+    return process_cached(_motd_cache, 'motd', getattr(settings, 'MOTD_CACHE_SECONDS', 0), build)
+
+def choice_lists():
+    return process_cached(_choice_lists_cache, 'choices', getattr(settings, 'PAGE_HEADER_CACHE_SECONDS', 0),
+                          lambda: {'tags': list(Tag.objects.values_list('name', flat=True)),
+                                   'statuses': list(Status.objects.values_list('text', flat=True)),
+                                   'priorities': list(Priority.objects.values_list('text', flat=True))})
+
+def _clear_on_change(cache_dict, *models):
+    def clear(**kwargs):
+        cache_dict.clear()
+    for model in models:
+        post_save.connect(clear, sender=model, weak=False)
+        post_delete.connect(clear, sender=model, weak=False)
+
+_clear_on_change(_motd_cache, Config)
+_clear_on_change(_choice_lists_cache, Tag, Status, Priority)
+_clear_on_change(_header_cache, Hunt, Location)
 
 # This provides base context for template views. The user's profile comes from the
 # puzzles.context_processors.profile context processor.
@@ -201,10 +231,7 @@ def api_upload_files(request, puzzle_id):
 # API endpoint for getting updates to the page-top message
 @login_required
 def api_motd(request):
-    try:
-        return JsonResponse({"motd": Config.objects.get().motd})
-    except (Config.DoesNotExist, Config.MultipleObjectsReturned):
-        return JsonResponse({"motd": ""})
+    return JsonResponse({"motd": current_motd()})
 
 # API endpoint for getting puzzle's solver history
 @login_required
@@ -410,17 +437,18 @@ def api_overview(request):
 # Helper function for building a full puzzle info dict
 def build_puzzle_dict(user, puzzle_id):
     puzzle_dict = {}
-    puzzle_dict["tags"] = [str(tag) for tag in Tag.objects.all()]
-    puzzle_dict["statuses"] = [str(status) for status in Status.objects.all()]
-    puzzle_dict["priorities"] = [str(priority) for priority in Priority.objects.all()]
-    
-    puzzle = (Puzzle.objects
-              .select_related('status', 'priority', 'hunt')
-              .prefetch_related('tags', 'rounds',
-                                Prefetch('queuedhint_set',
-                                         queryset=QueuedHint.objects.select_related('user').order_by('-id'),
-                                         to_attr='hints_newest_first'))
-              .get(id=puzzle_id))
+    choices = choice_lists()  # the same for every puzzle; cached per process
+    puzzle_dict["tags"] = list(choices["tags"])
+    puzzle_dict["statuses"] = list(choices["statuses"])
+    puzzle_dict["priorities"] = list(choices["priorities"])
+
+    puzzle = Puzzle.objects.select_related('status', 'priority', 'hunt').get(id=puzzle_id)
+    # Plain queries rather than prefetch_related: same number of queries, but prefetching (building
+    # its querysets and attaching the results) cost more than the queries themselves in production.
+    tag_names = list(Puzzle.tags.through.objects.filter(puzzle_id=puzzle.id)
+                     .order_by('tag__order').values_list('tag__name', flat=True))  # as puzzle.tag_list()
+    rounds = list(Round.objects.filter(puzzles=puzzle.id).values_list('id', 'name'))  # as puzzle.round_list()
+    hints_newest_first = list(QueuedHint.objects.filter(puzzle_id=puzzle.id).select_related('user').order_by('-id'))
 
     p_info = {
         "title": puzzle.title,
@@ -434,22 +462,31 @@ def build_puzzle_dict(user, puzzle_id):
                    "submitted": hint.submitted_ago(),
                    "urgent": hint.urgent,
                    "resolved": hint.resolved
-                  } for hint in puzzle.hints_newest_first],
+                  } for hint in hints_newest_first],
         "solvers_can_resolve_hints": bool(puzzle.hunt and puzzle.hunt.solvers_can_resolve_hints),
-        "tags": puzzle.tag_list(),
+        "tags": tag_names,
         "description": puzzle.description,
         "priority": str(puzzle.priority),
         'jitsi_room_id': puzzle.jitsi_room_id(),
     }
 
-    solvers = [{"name": (solver.first_name + " " + solver.last_name),
-                     "id": solver.id} for solver in puzzle.recent_solvers().order_by('first_name', 'last_name')]
+    # 1 query (was 2: recent user ids, then the users).
+    solvers = [{"name": first_name + " " + last_name, "id": user_id}
+               for user_id, first_name, last_name in recent_solver_names(puzzle.id)]
 
-    puzzle_files = [{"filename": file.name, "url": str(file.url)} for file in puzzle.uploadedfile_set.order_by('id')]
+    puzzle_files = [{"filename": name, "url": str(url)}
+                    for name, url in UploadedFile.objects.filter(puzzle_id=puzzle.id).order_by('id').values_list('name', 'url')]
 
-    queued_answers = [answer.answer for answer in puzzle.queuedanswer_set.order_by('-id')]
-
-    wrong_answers = [answer.answer for answer in puzzle.puzzlewronganswer_set.order_by('-id')]
+    # 1 query for both answer lists, each newest first (was 2).
+    queued_answers, wrong_answers = [], []
+    answer_kind = Value('q', output_field=CharField())
+    for kind, answer, _ in (QueuedAnswer.objects.filter(puzzle_id=puzzle.id)
+                            .annotate(kind=answer_kind).values_list('kind', 'answer', 'id')
+                            .union(PuzzleWrongAnswer.objects.filter(puzzle_id=puzzle.id)
+                                   .annotate(kind=Value('w', output_field=CharField()))
+                                   .values_list('kind', 'answer', 'id'), all=True)
+                            .order_by('-id')):
+        (queued_answers if kind == 'q' else wrong_answers).append(answer)
 
     if queued_answers or wrong_answers:
         p_info["prior_answers"] = {}
@@ -464,10 +501,9 @@ def build_puzzle_dict(user, puzzle_id):
     if puzzle_files:
         p_info["uploaded_files"] = puzzle_files
 
-    rounds = puzzle.round_list()
     if rounds:
-        p_info["round"] = puzzle.round_names()
-        p_info["rounds"] = [{"id": r.id, "name": r.name} for r in rounds]
+        p_info["round"] = ', '.join(name for _, name in rounds)  # as puzzle.round_names()
+        p_info["rounds"] = [{"id": round_id, "name": name} for round_id, name in rounds]
 
     if puzzle.answer:
         p_info["answer"] = puzzle.answer
@@ -554,12 +590,10 @@ def api_update_puzzle (request, puzzle_id):
 # API endpoint for logging a user's view
 @login_required
 def api_log_a_view(request, puzzle_id):
-    puzzle = Puzzle.objects.get(id=puzzle_id)
-    if puzzle:
-        puzzle.log_a_view(user=request.user)
+    # Doesn't load the Puzzle: AccessLog.log_view only checks it exists when creating the log.
+    if AccessLog.log_view(int(puzzle_id), request.user):
         return HttpResponse(status=204)
-    else:
-        return HttpResponse(status=418)
+    return HttpResponse(status=404)
 
 # Puzzles eligible for the unloved lists, with everything the lists display preloaded.
 # Config is fetched once; the exempt statuses/tags are used as subqueries.

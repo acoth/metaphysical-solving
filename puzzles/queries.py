@@ -7,7 +7,7 @@ plain dicts keyed by puzzle id. See docs/dev-notes/plan.md (sections 3-4).
 
 Per-puzzle method          -> batched equivalent
   Puzzle.recent_count()       recent_solver_counts()
-  Puzzle.recent_solvers()     recent_solvers_by_puzzle()
+  Puzzle.recent_solvers()     recent_solvers_by_puzzle(), or recent_solver_names() for one puzzle
   Puzzle.unopened_theirs(u)   linked_out_puzzle_ids(u)   (puzzle is unopened iff its id is NOT in the set)
   Puzzle.effort_spent()       log_summary_by_puzzle()[pid]['effort']
   last AccessLog per puzzle   log_summary_by_puzzle()[pid]['last_log']
@@ -17,6 +17,8 @@ from datetime import timedelta
 
 from django.db.models import Count
 from django.utils.timezone import now
+
+from django.contrib.auth.models import User
 
 from puzzles.models import AccessLog
 
@@ -50,6 +52,12 @@ def recent_solvers_by_puzzle(puzzle_ids):
             seen.add(key)
             result[log.puzzle_id].append(log.user)
     return result
+
+
+def recent_solver_names(puzzle_id):
+    """[(user_id, first_name, last_name)] of one puzzle's recent solvers, by name. One query."""
+    return list(User.objects.filter(accesslog__puzzle_id=puzzle_id, accesslog__sessionEnd__gte=_recent_cutoff())
+                .distinct().order_by('first_name', 'last_name').values_list('id', 'first_name', 'last_name'))
 
 
 def linked_out_puzzle_ids(user):
