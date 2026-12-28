@@ -40,12 +40,17 @@ DATABASES = {
         'NAME': 'puzzle_db',
         'USER': 'puzzle',
         'PASSWORD': 'plantsandbirdsandrocksandthings',
-        'HOST': 'localhost',
+        # Unix socket rather than TCP to localhost: less per-query overhead. Named explicitly because
+        # psycopg-binary bundles its own libpq, whose default socket directory may differ.
+        'HOST': '/var/run/postgresql',
         'PORT': '',
         'CONN_MAX_AGE': 0,
         'OPTIONS': {
+            # One connection per gunicorn thread (gthread --threads 2 in production), opened up
+            # front: with fewer, threads queue in ConnectionPool.getconn() (seen as ~20% of request
+            # time in py-spy). Raise both if --threads goes up.
             "pool": {
-                "min_size": 1,
+                "min_size": 2,
                 "max_size": 2,
                 "timeout": 10,
                 "max_lifetime": 3600,
@@ -55,6 +60,10 @@ DATABASES = {
 }
 
 SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+
+# How long (seconds) each worker reuses the user-independent part of /api_overview (puzzles,
+# rounds, statuses, solver counts) before re-reading it. 0 disables. See puzzles.views.overview_shared.
+OVERVIEW_CACHE_SECONDS = 5
 
 # Local time zone for this installation. Choices can be found here:
 # http://en.wikipedia.org/wiki/List_of_tz_zones_by_name

@@ -5,6 +5,7 @@ import json
 import re
 import hmac
 import base64
+import time
 import requests
 
 from ago import human
@@ -211,32 +212,25 @@ def api_puzzle_history(request, puzzle_id):
         "prior_viewers": prior_viewers,
     }) 
 
-# Picks the hunt whose rounds the overview shows: ?hunt=<id> if given, else the current hunt
-# (None if there are no hunts, in which case every round is shown, as before hunts existed).
-def hunt_for_request(request):
-    hunt_id = request.GET.get('hunt')
-    if hunt_id:
-        return Hunt.objects.get(id=int(hunt_id))
-    return Hunt.current()
-
 # Orders rounds depth-first (each parent immediately followed by its children), preserving `order`
 # among siblings. Rounds whose parent isn't in the list are treated as roots. Cycle-safe.
+# Takes dicts with 'id' and 'parent_round_id' keys (as from .values()).
 def rounds_depth_first(rounds):
-    by_id = {r.id: r for r in rounds}
+    by_id = {r['id']: r for r in rounds}
     children = defaultdict(list)
     roots = []
     for r in rounds:
-        if r.parent_round_id in by_id:
-            children[r.parent_round_id].append(r)
+        if r['parent_round_id'] in by_id:
+            children[r['parent_round_id']].append(r)
         else:
             roots.append(r)
     ordered, seen = [], set()
     def visit(r):
-        if r.id in seen:
+        if r['id'] in seen:
             return
-        seen.add(r.id)
+        seen.add(r['id'])
         ordered.append(r)
-        for child in children[r.id]:
+        for child in children[r['id']]:
             visit(child)
     for r in roots:
         visit(r)
@@ -244,74 +238,79 @@ def rounds_depth_first(rounds):
         visit(r)
     return ordered
 
-# API endpoint for getting full overview data.
+# The part of the overview that's the same for every user, keyed by hunt id (None: the current hunt,
+# or every round if there are no hunts).
+# Kept in this process's memory (no pickling, unlike the LocMem cache) for
+# settings.OVERVIEW_CACHE_SECONDS, so under load each gunicorn worker rebuilds it at most once
+# per period; the per-user parts (opened puzzles/rounds) are still read on every request.
+_overview_shared_cache = {}
+
+def overview_shared(hunt_id):
+    ttl = getattr(settings, 'OVERVIEW_CACHE_SECONDS', 0)
+    if ttl > 0:
+        hit = _overview_shared_cache.get(hunt_id)
+        if hit is not None and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+    shared = build_overview_shared(hunt_id)
+    if ttl > 0:
+        _overview_shared_cache[hunt_id] = (time.monotonic(), shared)
+    return shared
+
+# Builds the user-independent overview data. Raises Hunt.DoesNotExist for an unknown hunt id.
 # Runs a fixed number of queries regardless of how many rounds/puzzles there are (see
 # docs/dev-notes/plan.md section 3, and BatchedViewsTests.test_query_counts_are_constant).
-@login_required
-def api_overview(request):
-    try:
-        hunt = hunt_for_request(request)
-    except (ValueError, Hunt.DoesNotExist):
-        return JsonResponse({"error": "Unknown hunt"}, status=404)
+# Everything is read with values()/values_list(): building ~500 model instances per request
+# (plus a related manager per puzzle for tags) was most of this view's CPU time.
+def build_overview_shared(hunt_id):
+    hunt = Hunt.objects.get(id=hunt_id) if hunt_id is not None else Hunt.current()
 
-    overview_dict = {}
-    overview_dict["default_priority"] = str(Config.objects.select_related('default_priority').get().default_priority)
-    overview_dict["hunt"] = {"id": hunt.id, "name": hunt.name} if hunt else None
+    in_hunt = Q(hunt=hunt) | Q(hunt__isnull=True)
 
     # 1 query: rounds of this hunt, plus legacy rounds not assigned to any hunt.
-    rounds_qs = Round.objects.select_related('parent_round')
+    rounds_qs = Round.objects.all()
     if hunt is not None:
-        rounds_qs = rounds_qs.filter(Q(hunt=hunt) | Q(hunt__isnull=True))
-    rounds = rounds_depth_first(list(rounds_qs))
-    round_ids = [r.id for r in rounds]
+        rounds_qs = rounds_qs.filter(in_hunt)
+    rounds = rounds_depth_first(list(rounds_qs.values(
+        'id', 'name', 'description', 'url', 'parent_round_id', 'parent_round__name')))
+    round_ids = [r['id'] for r in rounds]
 
     # 1 query: round <-> puzzle membership, as bare id pairs.
     RoundLink = Puzzle.rounds.through
     links = list(RoundLink.objects.filter(round_id__in=round_ids).values_list('round_id', 'puzzle_id'))
 
-    # 2 queries: puzzles in those rounds or in no round at all, with status/priority joined and tags prefetched.
-#    puzzles = list(
-#        Puzzle.objects
-#        .filter(Q(Exists(RoundLink.objects.filter(puzzle=OuterRef('pk'), round_id__in=round_ids)))
-#                | ~Q(Exists(RoundLink.objects.filter(puzzle=OuterRef('pk')))))
-#        .select_related('status', 'priority')
-#        .prefetch_related('tags')
-#    )
+    # 1 query: puzzles of this hunt (or of no hunt), in Puzzle default ordering.
+    puzzles = list(Puzzle.objects.filter(in_hunt).values_list(
+        'id', 'title', 'url', 'answer', 'description', 'status__text', 'priority__text'))
 
-    puzzles = list(
-        Puzzle.objects
-        .filter(Q(hunt=hunt) | Q(hunt__isnull=True))
-        .select_related('status', 'priority')
-        .prefetch_related('tags')
-    )
+    # 1 query: tag names of those puzzles, in Tag default ordering (as puzzle.tags.all() gives them).
+    tags_by_puzzle = defaultdict(list)
+    for puzzle_id, tag_name in (Puzzle.tags.through.objects
+                                .filter(puzzle__in=Puzzle.objects.filter(in_hunt))
+                                .order_by('tag__order')
+                                .values_list('puzzle_id', 'tag__name')):
+        tags_by_puzzle[puzzle_id].append(tag_name)
 
-    # 2 queries: per-puzzle activity, batched.
+    # 1 query: recent solver counts.
     solver_counts = recent_solver_counts()
-    linked_out = linked_out_puzzle_ids(request.user)
-    # 1 query: rounds whose own page this user has opened.
-    linked_out_rounds = set(RoundLinkout.objects.filter(user=request.user, round_id__in=round_ids)
-                            .values_list('round_id', flat=True))
 
-    def quick_puzzle_info(puzzle):
+    # Each puzzle's dict (without the per-user "unopened"), built once even if it's in several rounds.
+    info_by_id = {}
+    for puzzle_id, title, url, answer, description, status, priority in puzzles:
         p_info = {
-            "title": puzzle.title,
-            "url": puzzle.url,
-            "id": puzzle.id,
-            "solver_count": solver_counts.get(puzzle.id, 0),
-            "unopened": puzzle.id not in linked_out,
-            "tags": puzzle.tag_list(),
-            "description": puzzle.description,
-            "priority": str(puzzle.priority),
+            "title": title,
+            "url": url,
+            "id": puzzle_id,
+            "solver_count": solver_counts.get(puzzle_id, 0),
+            "tags": tags_by_puzzle.get(puzzle_id, []),
+            "description": description,
+            "priority": str(priority),
         }
-        if puzzle.answer:
-            p_info["answer"] = puzzle.answer
+        if answer:
+            p_info["answer"] = answer
         else:
-            p_info["status"] = str(puzzle.status)
-        return (p_info)
-
-    # Build each puzzle's dict once, even if it appears in several rounds.
-    info_by_id = {puzzle.id: quick_puzzle_info(puzzle) for puzzle in puzzles}
-    position = {puzzle.id: i for i, puzzle in enumerate(puzzles)}  # Puzzle default ordering
+            p_info["status"] = str(status)
+        info_by_id[puzzle_id] = p_info
+    position = {row[0]: i for i, row in enumerate(puzzles)}  # Puzzle default ordering
     puzzle_ids_by_round = defaultdict(list)
     in_some_round = set()
     for round_id, puzzle_id in links:
@@ -319,38 +318,76 @@ def api_overview(request):
             puzzle_ids_by_round[round_id].append(puzzle_id)
             in_some_round.add(puzzle_id)
 
-    rounds_output = []
+    # Each round's dict (without "unopened"/"puzzles") and its member puzzle ids.
+    rounds_out = []
     for round in rounds:
         round_dict = {}
-        round_dict["round"] = round.name
-        round_dict["id"] = round.id
-        round_dict["description"] = round.description if round.description else ""
-        round_dict["url"] = round.url
-        if round.url:
-            round_dict["unopened"] = round.id not in linked_out_rounds
-        if round.parent_round:
-            round_dict["parent_round"] = round.parent_round.name
-            round_dict["parent_round_id"] = round.parent_round_id
-        member_ids = sorted(puzzle_ids_by_round[round.id], key=position.__getitem__)
-        if member_ids:
-            round_dict["puzzles"] = [info_by_id[pid] for pid in member_ids]
-        rounds_output.append(round_dict)
+        round_dict["round"] = round['name']
+        round_dict["id"] = round['id']
+        round_dict["description"] = round['description'] if round['description'] else ""
+        round_dict["url"] = round['url']
+        if round['parent_round_id'] is not None:
+            round_dict["parent_round"] = round['parent_round__name']
+            round_dict["parent_round_id"] = round['parent_round_id']
+        member_ids = sorted(puzzle_ids_by_round[round['id']], key=position.__getitem__)
+        rounds_out.append((round_dict, member_ids))
 
-    unassigned = [info_by_id[p.id] for p in puzzles if p.id not in in_some_round]
-    if unassigned:
+    return {
+        # 1 query each: default priority, statuses, priorities.
+        "default_priority": Config.objects.values_list('default_priority__text', flat=True).get(),
+        "hunt": {"id": hunt.id, "name": hunt.name} if hunt else None,
+        "round_ids": round_ids,
+        "info_by_id": info_by_id,
+        "rounds": rounds_out,
+        "unassigned_ids": [row[0] for row in puzzles if row[0] not in in_some_round],
+        "statuses": list(Status.objects.values_list('text', flat=True)),
+        "priorities": list(Priority.objects.values_list('text', flat=True)),
+    }
+
+# API endpoint for getting full overview data. The shared part may be up to
+# settings.OVERVIEW_CACHE_SECONDS old; the cached dicts are never mutated, only copied.
+@login_required
+def api_overview(request):
+    try:
+        hunt_param = request.GET.get('hunt')  # ?hunt=<id>; otherwise the current hunt
+        shared = overview_shared(int(hunt_param) if hunt_param else None)
+    except (ValueError, Hunt.DoesNotExist):
+        return JsonResponse({"error": "Unknown hunt"}, status=404)
+
+    # 2 queries: what this user has opened.
+    linked_out = linked_out_puzzle_ids(request.user)
+    linked_out_rounds = set(RoundLinkout.objects.filter(user=request.user, round_id__in=shared["round_ids"])
+                            .values_list('round_id', flat=True))
+
+    info_by_id = shared["info_by_id"]
+    def puzzle_info(pid):
+        return {**info_by_id[pid], "unopened": pid not in linked_out}
+
+    rounds_output = []
+    for round_dict, member_ids in shared["rounds"]:
+        out = dict(round_dict)
+        if out["url"]:
+            out["unopened"] = out["id"] not in linked_out_rounds
+        if member_ids:
+            out["puzzles"] = [puzzle_info(pid) for pid in member_ids]
+        rounds_output.append(out)
+
+    if shared["unassigned_ids"]:
         rounds_output.append(
             {
                 "round": "Unassigned",
                 "id": "unassigned",
-                "puzzles": unassigned
+                "puzzles": [puzzle_info(pid) for pid in shared["unassigned_ids"]]
             }
         )
 
-    overview_dict["rounds"] = rounds_output
-    overview_dict["statuses"] = [str(status) for status in Status.objects.all()]
-    overview_dict["priorities"] = [str(priority) for priority in Priority.objects.all()]
-
-    return JsonResponse(overview_dict)
+    return JsonResponse({
+        "default_priority": shared["default_priority"],
+        "hunt": shared["hunt"],
+        "rounds": rounds_output,
+        "statuses": shared["statuses"],
+        "priorities": shared["priorities"],
+    })
 
 # Helper function for building a full puzzle info dict
 def build_puzzle_dict(user, puzzle_id):
