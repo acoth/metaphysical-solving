@@ -83,3 +83,35 @@ connections on one of its 2 workers, which gives ~175 req/s whatever the code; p
 
 ## Not done
 Moving `overview.html`'s ~47 KB of inline JS/CSS into static files would shrink the page and its render cost. This is a frontend refactor.
+
+# api_motd, api_puzzle, api_log_a_view (2026-12-28, branch `perf-endpoints`, on top of `perf-pages`)
+
+## Production baseline (wrk2 -c200 -R1500, all requests for one user and one puzzle id)
+| endpoint | ceiling | queries |
+| --- | --- | --- |
+| `api_motd` | 1221 req/s | 2 (auth + the whole Config row) |
+| `api_log_a_view/99` | 781 req/s | 4 (auth, Puzzle, AccessLog get_or_create, full-row UPDATE) |
+| `api_puzzle/99` | 267 req/s | 13 (auth, 3 choice lists, puzzle + 3 prefetches, 2 for solvers, files, 2 answer lists) |
+
+These numbers overstate some costs and understate others. Every request goes to one puzzle and one AccessLog row, so `api_log_a_view` also
+queues on that row's lock, and any per-puzzle cache would always hit. In real use, `api_motd` is the most frequent request (every page,
+every 20 s); `api_puzzle` and `api_log_a_view` come once per open puzzle tab per 60 s.
+
+## Changes
+1. `cdd15a3`: the motd is reused per process for `MOTD_CACHE_SECONDS` (5), so a hit runs only auth. Saving or deleting a Config,
+   Tag/Status/Priority or Hunt/Location clears the matching per-process cache in the worker that saved it.
+2. `29f581e`: in `api_puzzle`, the choice lists are cached per process, recent solvers come from one joined query, files are read as values,
+   and the queued and wrong answers come from one UNION ALL query. 13 → 8 queries. Responses are byte-identical.
+3. `3f589d2`: `api_log_a_view` uses `AccessLog.log_view(puzzle_id, user)` and doesn't load the Puzzle, and its UPDATE writes only the session
+   columns. 4 → 3 queries. An unknown puzzle returns 404 (was a 500). Duplicate logs no longer raise. The arithmetic was checked against the old
+   code.
+
+## Local results (2 cores, gthread 2x2, 8 connections, best of 2 runs)
+| endpoint | before | after |
+| --- | --- | --- |
+| `api_motd` | 669 req/s | 921 req/s |
+| `api_puzzle/75` | 128 req/s | 150 req/s |
+| `api_log_a_view/75` | 307 req/s | 353 req/s |
+
+`api_puzzle` is now dominated by the fixed cost of its 8 queries (ORM compilation plus a round trip each; the 3 prefetches cost most).
+Merging further would need Postgres-only SQL (the tests run on SQLite).
